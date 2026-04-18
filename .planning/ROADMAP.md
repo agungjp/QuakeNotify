@@ -58,7 +58,11 @@ Plans:
   1. Pengguna Windows bisa menjalankan satu PowerShell script yang mengecek Docker, menjalankan `docker compose up`, dan membuka browser otomatis ke dashboard
   2. README menjelaskan seluruh proses install (Docker, scan QR WA, tambah recipient) dalam langkah-langkah bernomor yang bisa diikuti tanpa pengetahuan teknis
   3. README mencakup troubleshoot untuk masalah umum: Docker tidak terinstall, WA disconnect, port 8000 diblokir firewall
-**Plans**: TBD
+**Plans**: 2 plans
+
+Plans:
+- [ ] 03-01-PLAN.md — PowerShell installer + fix docker-compose image Windows (INST-01)
+- [ ] 03-02-PLAN.md — README panduan install non-tech Windows (INST-02)
 
 ## Progress
 
@@ -69,4 +73,4 @@ Phases execute in numeric order: 1 → 2 → 3
 |-------|----------------|--------|-----------|
 | 1. Firmware Hardening | 3/3 | Complete | 2026-04-18 |
 | 2. Server Cleanup & Dashboard | 4/4 | Complete | 2026-04-18 |
-| 3. Windows Installer & Docs | 0/? | Not started | - |
+| 3. Windows Installer & Docs | 0/2 | Not started | - |
