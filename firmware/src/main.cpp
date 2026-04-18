@@ -29,6 +29,7 @@
 bool lastState        = false;
 unsigned long lastTrigger = 0;
 int confirmCount      = 0;
+unsigned long lastReconnectAttempt = 0;  // cooldown reconnect 30 detik
 
 // ── Fungsi ───────────────────────────────────────────────────
 void connectWifi() {
@@ -87,6 +88,26 @@ void setup() {
 }
 
 void loop() {
+  // WiFi auto-reconnect — cek setiap 30 detik jika putus
+  if (WiFi.status() != WL_CONNECTED) {
+    unsigned long now = millis();
+    if (now - lastReconnectAttempt >= 30000UL) {
+      lastReconnectAttempt = now;
+      Serial.println("[WIFI] Koneksi putus — mencoba reconnect...");
+      WiFi.reconnect();
+      int tries = 0;
+      while (WiFi.status() != WL_CONNECTED && tries < 40) {
+        delay(500);
+        tries++;
+      }
+      if (WiFi.status() == WL_CONNECTED) {
+        Serial.printf("[WIFI] Reconnect berhasil — IP: %s\n", WiFi.localIP().toString().c_str());
+      } else {
+        Serial.println("[WIFI] Reconnect gagal — coba lagi dalam 30 detik");
+      }
+    }
+  }
+
   int raw = analogRead(PIN_BUZZER);
   bool state = (raw > ADC_THRESHOLD);
   Serial.printf("[ADC] raw=%d active=%d confirm=%d\n", raw, state, confirmCount);
