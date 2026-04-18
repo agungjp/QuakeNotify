@@ -1,145 +1,268 @@
-# QuakeNotify
+# QuakeNotify — Sistem Notifikasi Gempa via WhatsApp
 
-Sistem monitoring gempa sederhana berbasis IoT yang mendeteksi getaran dan mengirim notifikasi WhatsApp secara otomatis.
+QuakeNotify mengirim notifikasi WhatsApp otomatis setiap kali sensor getar mendeteksi getaran. Sistem berjalan di PC Windows kamu dan mengirim WA ke nomor-nomor yang kamu daftarkan.
 
-## Cara Kerja
+---
+
+## Kebutuhan Sistem
+
+Sebelum mulai, pastikan:
+
+- **Windows 10 atau Windows 11** (64-bit)
+- **Docker Desktop** — aplikasi yang menjalankan server QuakeNotify ([cara install](#1-install-docker-desktop))
+- **Koneksi internet** — untuk mengunduh komponen saat pertama kali
+- **Akun WhatsApp** — untuk scan QR dan mengaktifkan notifikasi
+
+---
+
+## Langkah Install
+
+### 1. Install Docker Desktop
+
+Docker Desktop adalah aplikasi yang diperlukan untuk menjalankan QuakeNotify.
+
+1. Buka browser, pergi ke: **https://www.docker.com/products/docker-desktop/**
+2. Klik tombol **"Download for Windows"**
+3. Buka file installer yang sudah diunduh dan ikuti petunjuknya
+4. Setelah selesai install, **restart komputer**
+5. Cari **Docker Desktop** di Start Menu dan buka
+6. Tunggu sampai ikon Docker di taskbar (pojok kanan bawah) berhenti berputar — artinya Docker sudah siap
+
+> Kamu hanya perlu melakukan langkah ini sekali.
+
+---
+
+### 2. Unduh QuakeNotify
+
+1. Unduh file QuakeNotify (format `.zip`) dari link yang diberikan teknisi
+2. Ekstrak (klik kanan → **Extract All**) ke folder yang mudah ditemukan, misalnya `C:\QuakeNotify\`
+
+---
+
+### 3. Jalankan Installer
+
+1. Masuk ke folder QuakeNotify hasil ekstrak tadi
+2. Cari file **`install.ps1`**
+3. Klik kanan pada file `install.ps1` → pilih **"Run with PowerShell"**
+4. Jika muncul jendela konfirmasi keamanan, klik **"Yes"** atau **"Run anyway"**
+5. Ikuti instruksi yang muncul di layar
+
+> Script installer akan otomatis mengunduh komponen, menjalankan server, dan membuka dashboard di browser.
+
+**Jika tidak bisa klik kanan "Run with PowerShell":**
+1. Buka **Start Menu**, ketik `PowerShell`, klik kanan → **"Run as Administrator"**
+2. Ketik perintah berikut dan tekan Enter:
+   ```
+   cd C:\QuakeNotify
+   powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
+
+---
+
+### 4. Setup WhatsApp
+
+Setelah dashboard terbuka di browser, kamu perlu menghubungkan akun WhatsApp:
+
+1. Buka tab baru di browser, pergi ke: **http://localhost:3000/dashboard**
+2. Login dengan:
+   - Username: `quakenotify`
+   - Password: `quakenotify`
+3. Klik tombol **"Start session"** atau **"SCAN QR"**
+4. Buka WhatsApp di HP kamu
+5. Ketuk **titik tiga (⋮)** di pojok kanan atas → pilih **"Perangkat Tertaut"**
+6. Ketuk **"Tautkan Perangkat"** dan arahkan kamera ke QR code di layar komputer
+7. Tunggu sampai status berubah menjadi **"CONNECTED"** ✓
+
+> QR code hanya perlu di-scan sekali. Sesi akan tersimpan otomatis.
+
+---
+
+### 5. Tambah Penerima Notifikasi
+
+Setelah WhatsApp terhubung, tambahkan nomor HP yang akan menerima notifikasi gempa:
+
+1. Buka dashboard QuakeNotify: **http://localhost:8000**
+2. Gulir ke bawah ke bagian **"Penerima Notifikasi"**
+3. Isi form:
+   - **Nama**: nama penerima (contoh: Ruang Kontrol)
+   - **Nomor**: nomor WA tanpa tanda `+` dan tanpa spasi (contoh: `628123456789`)
+   - **Tipe**: pilih "Personal" untuk nomor HP, "Group" untuk grup WA
+4. Klik tombol **"Tambah"**
+5. Ulangi untuk semua nomor yang ingin menerima notifikasi
+
+**Format nomor yang benar:**
+- ✅ `628123456789` (nomor Indonesia dengan kode negara 62)
+- ❌ `+628123456789` (tanpa tanda +)
+- ❌ `08123456789` (jangan pakai awalan 0)
+
+---
+
+### 6. Uji Coba Sistem
+
+Untuk memastikan sistem berjalan dengan benar:
+
+1. Di dashboard QuakeNotify, klik tombol **"Test Alert"** (jika tersedia)
+2. Periksa apakah notifikasi WA diterima oleh semua penerima yang sudah didaftarkan
+3. Jika notifikasi diterima → sistem siap digunakan ✓
+
+---
+
+## Cara Menjalankan Ulang (Setelah PC Restart)
+
+Setiap kali PC dinyalakan ulang, jalankan kembali installer:
+
+1. Pastikan **Docker Desktop sudah terbuka dan aktif** (ikon di taskbar tidak berputar)
+2. Jalankan `install.ps1` seperti langkah 3 di atas
+
+Atau jalankan lewat PowerShell:
+```
+cd C:\QuakeNotify
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+---
+
+## Cara Menghentikan Sistem
+
+Untuk menghentikan QuakeNotify:
+
+1. Buka **PowerShell** di folder QuakeNotify
+2. Ketik perintah berikut dan tekan Enter:
+   ```
+   docker compose down
+   ```
+
+---
+
+## Troubleshoot Masalah Umum
+
+### Docker tidak terinstall / tidak ditemukan
+
+**Gejala:** Muncul pesan "Docker tidak ditemukan di komputer ini"
+
+**Solusi:**
+1. Install Docker Desktop dari https://www.docker.com/products/docker-desktop/
+2. Setelah install, restart komputer
+3. Buka Docker Desktop dan tunggu sampai siap
+4. Jalankan installer lagi
+
+---
+
+### Docker belum berjalan
+
+**Gejala:** Muncul pesan "Docker belum berjalan"
+
+**Solusi:**
+1. Cari **Docker Desktop** di Start Menu dan buka
+2. Tunggu sampai ikon Docker di taskbar (pojok kanan bawah) berhenti berputar
+3. Jalankan installer lagi
+
+---
+
+### WhatsApp terputus / DISCONNECTED / tidak menerima notifikasi
+
+**Gejala:** Status WhatsApp di dashboard menunjukkan "DISCONNECTED" atau "SCAN QR"
+
+**Solusi:**
+1. Buka **http://localhost:3000/dashboard** di browser
+2. Login: `quakenotify` / `quakenotify`
+3. Klik **"SCAN QR"** dan scan ulang dengan HP WhatsApp kamu
+4. Tunggu status berubah ke **"CONNECTED"**
+
+> Ini bisa terjadi jika HP WhatsApp tidak terhubung internet dalam waktu lama, atau sesi kadaluarsa.
+
+---
+
+### Dashboard tidak bisa dibuka (port 8000 diblokir)
+
+**Gejala:** Browser tidak bisa membuka `http://localhost:8000`, atau muncul "Connection refused"
+
+**Solusi A — Cek apakah server berjalan:**
+1. Buka PowerShell, ketik: `docker compose ps`
+2. Pastikan status container `server` adalah **"Up"**
+3. Jika status "Exit", ketik: `docker compose up -d`
+
+**Solusi B — Firewall Windows memblokir port:**
+1. Buka **Windows Defender Firewall** (cari di Start Menu)
+2. Klik **"Allow an app or feature through Windows Defender Firewall"**
+3. Klik **"Change settings"** → **"Allow another app..."**
+4. Tambahkan Docker Desktop ke daftar yang diizinkan
+5. Coba buka dashboard lagi
+
+**Solusi C — Port 8000 dipakai aplikasi lain:**
+1. Buka PowerShell, ketik: `netstat -ano | findstr :8000`
+2. Jika ada aplikasi lain yang memakai port 8000, hentikan aplikasi tersebut
+3. Jalankan ulang: `docker compose restart`
+
+---
+
+### Pesan "Permission denied" saat jalankan install.ps1
+
+**Gejala:** PowerShell menolak menjalankan script
+
+**Solusi:**
+1. Klik kanan **PowerShell** di Start Menu → **"Run as Administrator"**
+2. Ketik dan jalankan:
+   ```
+   Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+   ```
+3. Ketik `Y` dan Enter untuk konfirmasi
+4. Coba jalankan installer lagi
+
+---
+
+## Informasi Teknis (untuk Teknisi)
+
+### Struktur Sistem
 
 ```
-[Sensor Getar] → [Buzzer Bunyi] → [ESP32 baca pin]
-                                        ↓ (WiFi HTTP)
-                                  [Server Laptop]
-                                        ↓
-                              [Web Dashboard] + [WhatsApp API]
-                                                      ↓
-                                              [Penerima WA]
+Sensor Getar → ESP32 → Server (port 8000) → WhatsApp
+                              ↓
+                      Dashboard Browser
 ```
 
-1. Gempa terjadi → sensor getar aktif → buzzer berbunyi
-2. ESP32 membaca pin buzzer (HIGH) via GPIO
-3. ESP32 kirim HTTP POST ke server laptop via WiFi
-4. Server simpan event dan kirim notifikasi WhatsApp ke daftar penerima
-5. Dashboard web menampilkan riwayat dan status
+### Konfigurasi
 
-## Hardware
+| Komponen | URL / Akses |
+|----------|-------------|
+| Dashboard | http://localhost:8000 |
+| Waha (WA Gateway) | http://localhost:3000/dashboard |
+| Login Waha | quakenotify / quakenotify |
 
-| Komponen | Fungsi |
-|----------|--------|
-| ESP32 | Mikrokontroler utama + WiFi |
-| Sensor getar (spring/kontak) | Deteksi getaran gempa |
-| Buzzer | Alarm lokal |
-| 4x Baterai AA | Power supply |
-| PCB Prototype | Mounting komponen |
-
-### Wiring ESP32
-
-| Pin ESP32 | Ke |
-|-----------|----|
-| GPIO 4 | Output buzzer (baca status) |
-| 3V3 | VCC sensor |
-| GND | GND |
-
-## Software Stack
-
-| Layer | Teknologi |
-|-------|-----------|
-| Backend | FastAPI (Python) |
-| Frontend | HTML + Alpine.js + Tailwind CDN |
-| Database | SQLite |
-| WhatsApp | Fonnte API |
-| Container | Docker Compose |
-
-## Struktur Project
-
-```
-QuakeNotify/
-├── firmware/
-│   └── esp32/
-│       └── main.ino          # Kode Arduino ESP32
-├── server/
-│   ├── main.py               # FastAPI app
-│   ├── database.py           # SQLite models
-│   ├── requirements.txt
-│   └── Dockerfile
-├── web/
-│   └── index.html            # Dashboard + settings
-├── docker-compose.yml
-└── README.md
-```
-
-## Setup Server
-
-### Prasyarat
-- Docker + Docker Compose
-- Akun Fonnte (fonnte.com) untuk WhatsApp API
-
-### Jalankan
+### Perintah Berguna
 
 ```bash
-# Clone repo
-git clone <repo-url>
-cd QuakeNotify
+# Lihat status container
+docker compose ps
 
-# Konfigurasi environment
-cp .env.example .env
-# Edit .env: isi FONNTE_TOKEN dan SERVER_IP
+# Lihat log server
+docker compose logs -f server
 
-# Jalankan
+# Lihat log Waha
+docker compose logs -f waha
+
+# Restart semua
+docker compose restart
+
+# Hentikan semua
+docker compose down
+
+# Jalankan ulang
 docker compose up -d
 ```
 
-Dashboard tersedia di: `http://localhost:8080`
+### Flash Firmware ESP32
 
-### Environment Variables
+Firmware di-flash menggunakan PlatformIO. Ini hanya perlu dilakukan oleh teknisi saat pertama kali setup hardware:
 
-```env
-FONNTE_TOKEN=your_fonnte_token
-SERVER_IP=192.168.x.x        # IP laptop di jaringan lokal
-SERVER_PORT=8080
+```bash
+cd firmware
+# Edit src/config.h dengan SSID WiFi dan IP server yang benar
+pio run --target upload
 ```
 
-## Setup ESP32
+Lihat `firmware/src/config.h.example` untuk template konfigurasi.
 
-1. Install Arduino IDE + board ESP32
-2. Buka `firmware/esp32/main.ino`
-3. Isi konfigurasi WiFi dan server:
+---
 
-```cpp
-const char* ssid     = "NAMA_WIFI";
-const char* password = "PASSWORD_WIFI";
-const char* serverUrl = "http://192.168.x.x:8080/api/alert";
-```
-
-4. Upload ke ESP32
-
-## Fitur Dashboard
-
-- **Live status** — apakah sistem aktif/online
-- **Riwayat gempa** — list event dengan timestamp
-- **Manajemen penerima WA** — tambah/hapus nomor HP
-- **Test notifikasi** — kirim WA manual untuk cek koneksi
-
-## API Endpoint
-
-```
-POST /api/alert          # Dari ESP32 saat deteksi
-GET  /api/events         # Riwayat event
-GET  /api/recipients     # Daftar penerima WA
-POST /api/recipients     # Tambah penerima
-DELETE /api/recipients/{id}  # Hapus penerima
-```
-
-## Pesan WhatsApp
-
-```
-🚨 *PERINGATAN GEMPA*
-
-Terdeteksi getaran pada:
-📅 18 April 2026, 14:32:05 WIB
-📍 Sensor: QuakeNotify Unit-1
-
-Harap waspada dan ikuti prosedur keselamatan.
-```
-
-## Lisensi
-
-MIT
+*QuakeNotify — Sistem monitoring gempa IoT berbasis ESP32*

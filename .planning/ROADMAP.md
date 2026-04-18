@@ -12,7 +12,7 @@ Tiga fase yang menyelesaikan 9 requirement tersisa untuk menjadikan QuakeNotify 
 
 - [x] **Phase 1: Firmware Hardening** - ESP32 reconnect otomatis, retry HTTP, dan konfigurasi tanpa edit source code
 - [x] **Phase 2: Server Cleanup & Dashboard** - Bersihkan tech debt server, parallelkan WA send, tampilkan status WA yang real
-- [ ] **Phase 3: Windows Installer & Docs** - PowerShell installer satu klik dan README panduan non-tech
+- [x] **Phase 3: Windows Installer & Docs** - PowerShell installer satu klik dan README panduan non-tech
 
 ## Phase Details
 
@@ -61,8 +61,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 03-01-PLAN.md — PowerShell installer + fix docker-compose image Windows (INST-01)
-- [ ] 03-02-PLAN.md — README panduan install non-tech Windows (INST-02)
+- [x] 03-01-PLAN.md — PowerShell installer + fix docker-compose image Windows (INST-01)
+- [x] 03-02-PLAN.md — README panduan install non-tech Windows (INST-02)
 
 ## Progress
 
@@ -73,4 +73,4 @@ Phases execute in numeric order: 1 → 2 → 3
 |-------|----------------|--------|-----------|
 | 1. Firmware Hardening | 3/3 | Complete | 2026-04-18 |
 | 2. Server Cleanup & Dashboard | 4/4 | Complete | 2026-04-18 |
-| 3. Windows Installer & Docs | 0/2 | Not started | - |
+| 3. Windows Installer & Docs | 2/2 | Complete | 2026-04-18 |

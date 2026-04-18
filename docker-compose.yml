@@ -16,7 +16,9 @@ services:
       - waha
 
   waha:
-    image: devlikeapro/waha:noweb-arm
+    # Windows x86_64: gunakan image ini (noweb, tanpa -arm)
+    # macOS Apple Silicon: ganti ke devlikeapro/waha:noweb-arm
+    image: devlikeapro/waha:noweb
     restart: unless-stopped
     environment:
       WHATSAPP_API_KEY: quakenotify
