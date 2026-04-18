@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -111,12 +111,22 @@ def remove_recipient(rid: int):
 @app.get("/api/groups/search")
 async def search_groups(q: str = ""):
     headers = {"X-Api-Key": WAHA_API_KEY}
-    async with httpx.AsyncClient() as client:
-        r = await client.get(
-            f"{WAHA_URL}/api/{WAHA_SESSION}/groups?exclude=participants",
-            headers=headers, timeout=15
-        )
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(
+                f"{WAHA_URL}/api/{WAHA_SESSION}/groups?exclude=participants",
+                headers=headers, timeout=15
+            )
+        r.raise_for_status()
+    except httpx.RequestError as e:
+        print(f"[GROUPS] Koneksi ke Waha gagal: {e}")
+        raise HTTPException(status_code=503, detail={"error": "waha_unreachable", "detail": str(e)})
+    except httpx.HTTPStatusError as e:
+        print(f"[GROUPS] Waha error {e.response.status_code}: {e.response.text}")
+        raise HTTPException(status_code=502, detail={"error": "waha_error", "detail": f"Waha returned {e.response.status_code}"})
+
     raw = r.json()
+    # response adalah object {id: {...}} bukan array
     groups = []
     for gid, data in raw.items():
         subject = data.get("subject", "") if isinstance(data, dict) else ""
@@ -128,14 +138,25 @@ async def search_groups(q: str = ""):
 @app.post("/api/groups/join")
 async def join_group_by_link(payload: dict):
     code = payload.get("code", "").split("/")[-1].split("?")[0]
+    if not code:
+        raise HTTPException(status_code=400, detail={"error": "invalid_code", "detail": "Code tidak boleh kosong"})
     headers = {"X-Api-Key": WAHA_API_KEY}
-    async with httpx.AsyncClient() as client:
-        r = await client.post(
-            f"{WAHA_URL}/api/{WAHA_SESSION}/groups/join",
-            headers=headers,
-            json={"code": code},
-            timeout=15
-        )
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.post(
+                f"{WAHA_URL}/api/{WAHA_SESSION}/groups/join",
+                headers=headers,
+                json={"code": code},
+                timeout=15
+            )
+        r.raise_for_status()
+    except httpx.RequestError as e:
+        print(f"[GROUPS] Koneksi ke Waha gagal: {e}")
+        raise HTTPException(status_code=503, detail={"error": "waha_unreachable", "detail": str(e)})
+    except httpx.HTTPStatusError as e:
+        print(f"[GROUPS] Join gagal {e.response.status_code}: {e.response.text}")
+        raise HTTPException(status_code=502, detail={"error": "join_failed", "detail": f"Waha returned {e.response.status_code}"})
+
     data = r.json()
     return {"id": data.get("id"), "status": "ok"}
 
