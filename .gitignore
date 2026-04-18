@@ -11,6 +11,9 @@ waha-data/
 # PlatformIO
 firmware/.pio/
 
+# Firmware config (berisi credentials — jangan commit)
+firmware/src/config.h
+
 # Python
 __pycache__/
 *.pyc
