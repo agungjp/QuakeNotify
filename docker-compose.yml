@@ -1,0 +1,29 @@
+services:
+  server:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      WAHA_URL: http://waha:3000
+      WAHA_SESSION: default
+      WAHA_API_KEY: quakenotify
+      DB_PATH: /data/quakenotify.db
+    volumes:
+      - ./data:/data
+      - ./web:/web
+    ports:
+      - "8000:8000"
+    depends_on:
+      - waha
+
+  waha:
+    image: devlikeapro/waha:noweb-arm
+    restart: unless-stopped
+    environment:
+      WHATSAPP_API_KEY: quakenotify
+      WAHA_DASHBOARD_USERNAME: quakenotify
+      WAHA_DASHBOARD_PASSWORD: quakenotify
+      NOWEB_STORE_ENABLED: "true"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./waha-data:/app/.sessions

@@ -1,0 +1,19 @@
+# Data & secrets
+data/
+waha-data/
+.env
+*.db
+
+# OS
+.DS_Store
+.planning/.DS_Store
+
+# PlatformIO
+firmware/.pio/
+
+# Python
+__pycache__/
+*.pyc
+
+# Playwright
+.playwright-mcp/

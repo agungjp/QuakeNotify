@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuakeNotify — Seismic Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --amber: #f59e0b;
+      --amber-dim: #92400e;
+      --red: #ef4444;
+      --green: #22c55e;
+      --bg: #070a0f;
+      --surface: #0d1117;
+      --border: #1e2a38;
+      --text: #c9d5e0;
+      --muted: #3d5166;
+    }
+
+    * { box-sizing: border-box; }
+    [x-cloak] { display: none !important; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Barlow Condensed', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Scanline overlay */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.08) 2px,
+        rgba(0,0,0,0.08) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    .mono { font-family: 'Share Tech Mono', monospace; }
+
+    /* Grid bg */
+    .grid-bg {
+      background-image:
+        linear-gradient(rgba(30,42,56,0.4) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(30,42,56,0.4) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    /* Seismograph canvas */
+    #seismo {
+      width: 100%;
+      height: 64px;
+      display: block;
+    }
+
+    /* Alert flash */
+    .alert-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(239,68,68,0.15);
+      z-index: 998;
+      pointer-events: none;
+      animation: pulse-red 0.4s ease-in-out 6;
+    }
+    @keyframes pulse-red {
+      0%, 100% { opacity: 0; }
+      50% { opacity: 1; }
+    }
+
+    /* Status dot */
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .status-dot.online {
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: blink 2s infinite;
+    }
+    .status-dot.offline {
+      background: var(--red);
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+    .card-header {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-label {
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      color: var(--muted);
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    /* Stat boxes */
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 14px 16px;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-box::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+    }
+    .stat-box.amber::before { background: var(--amber); }
+    .stat-box.red::before { background: var(--red); }
+    .stat-box.green::before { background: var(--green); }
+
+    /* Table rows */
+    .event-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px;
+      border-bottom: 1px solid rgba(30,42,56,0.6);
+      transition: background 0.15s;
+    }
+    .event-row:hover { background: rgba(255,255,255,0.02); }
+    .event-row:last-child { border-bottom: none; }
+    .event-row.new-alert {
+      animation: highlight 1.5s ease-out;
+    }
+    @keyframes highlight {
+      0% { background: rgba(239,68,68,0.2); }
+      100% { background: transparent; }
+    }
+
+    /* Badge */
+    .badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 2px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .badge-group { background: rgba(59,130,246,0.2); color: #93c5fd; border: 1px solid rgba(59,130,246,0.3); }
+    .badge-personal { background: rgba(75,85,99,0.3); color: #9ca3af; border: 1px solid rgba(75,85,99,0.3); }
+
+    /* Inputs */
+    .inp {
+      background: #0a1018;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 7px 10px;
+      color: var(--text);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.15s;
+      width: 100%;
+    }
+    .inp:focus { border-color: var(--amber); }
+    .inp::placeholder { color: var(--muted); }
+
+    select.inp option { background: #0d1117; }
+
+    /* Buttons */
+    .btn {
+      padding: 8px 16px;
+      border-radius: 3px;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 600;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.15s;
+      border: 1px solid transparent;
+    }
+    .btn-amber {
+      background: var(--amber);
+      color: #000;
+      border-color: var(--amber);
+    }
+    .btn-amber:hover { background: #fbbf24; }
+    .btn-amber:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border-color: var(--border);
+    }
+    .btn-ghost:hover { border-color: var(--amber); color: var(--amber); }
+    .btn-danger {
+      background: transparent;
+      color: var(--red);
+      border-color: rgba(239,68,68,0.3);
+    }
+    .btn-danger:hover { background: rgba(239,68,68,0.1); }
+    .btn-delete {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      font-size: 11px;
+      padding: 4px 8px;
+      cursor: pointer;
+      transition: color 0.15s;
+      font-family: 'Share Tech Mono', monospace;
+    }
+    .btn-delete:hover { color: var(--red); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1a2332;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 20px;
+      border-radius: 4px;
+      font-size: 13px;
+      z-index: 9997;
+      white-space: nowrap;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+
+    /* Last event display */
+    .last-event-time {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 28px;
+      color: var(--amber);
+      letter-spacing: 0.05em;
+      line-height: 1;
+    }
+    .last-event-date {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: var(--surface); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    /* Divider accent */
+    .accent-line {
+      width: 32px; height: 2px;
+      background: var(--amber);
+      margin-bottom: 8px;
+    }
+  </style>
+</head>
+<body class="grid-bg" x-data="app()" x-init="init()" x-cloak>
+
+  <!-- ALERT OVERLAY -->
+  <div x-show="alertFlash" class="alert-overlay"></div>
+
+  <!-- MAIN LAYOUT -->
+  <div style="max-width: 900px; margin: 0 auto; padding: 20px 16px;">
+
+    <!-- HEADER -->
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:24px; padding-bottom:16px; border-bottom: 1px solid var(--border);">
+      <div>
+        <div style="font-size:11px; letter-spacing:0.2em; color:var(--muted); text-transform:uppercase; margin-bottom:4px;">
+          Seismic Early Warning System
+        </div>
+        <div style="font-size:32px; font-weight:900; letter-spacing:0.05em; line-height:1; color:#fff;">
+          QUAKE<span style="color:var(--amber)">NOTIFY</span>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div style="display:flex; align-items:center; gap:8px; justify-content:flex-end; margin-bottom:6px;">
+          <span class="status-dot" :class="online ? 'online' : 'offline'"></span>
+          <span style="font-size:11px; letter-spacing:0.15em; text-transform:uppercase;"
+            :style="online ? 'color:var(--green)' : 'color:var(--red)'"
+            x-text="online ? 'SYSTEM ONLINE' : 'DISCONNECTED'"></span>
+        </div>
+        <div class="mono" style="font-size:11px; color:var(--muted)" x-text="currentTime"></div>
+      </div>
+    </div>
+
+    <!-- SEISMOGRAPH -->
+    <div class="card" style="margin-bottom:16px; padding: 12px 16px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <span class="card-label">Live Seismograph</span>
+        <span class="mono" style="font-size:10px; color:var(--muted)">CH-01 · QuakeNotify-1</span>
+      </div>
+      <canvas id="seismo"></canvas>
+    </div>
+
+    <!-- STATS ROW -->
+    <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; margin-bottom:16px;">
+      <div class="stat-box amber">
+        <div class="card-label" style="margin-bottom:6px;">Total Event</div>
+        <div style="font-size:36px; font-weight:900; color:var(--amber); line-height:1;" x-text="events.length"></div>
+        <div style="font-size:11px; color:var(--muted); margin-top:4px;">Sepanjang waktu</div>
+      </div>
+      <div class="stat-box red">
+        <div class="card-label" style="margin-bottom:6px;">Hari Ini</div>
+        <div style="font-size:36px; font-weight:900; color:var(--red); line-height:1;" x-text="todayCount"></div>
+        <div style="font-size:11px; color:var(--muted); margin-top:4px;" x-text="todayDate"></div>
+      </div>
+      <div class="stat-box green">
+        <div class="card-label" style="margin-bottom:6px;">Penerima WA</div>
+        <div style="font-size:36px; font-weight:900; color:var(--green); line-height:1;" x-text="recipients.length"></div>
+        <div style="font-size:11px; color:var(--muted); margin-top:4px;">Aktif terdaftar</div>
+      </div>
+    </div>
+
+    <!-- LAST DETECTED + HISTORY -->
+    <div style="display:grid; grid-template-columns: 1fr 1.6fr; gap:12px; margin-bottom:16px;">
+
+      <!-- LAST DETECTED -->
+      <div class="card" style="padding:20px;">
+        <div class="card-label" style="margin-bottom:12px;">Last Detected</div>
+        <template x-if="lastEvent">
+          <div>
+            <div class="accent-line"></div>
+            <div class="last-event-time" x-text="lastEventTime"></div>
+            <div class="last-event-date" x-text="lastEventDate"></div>
+            <div style="margin-top:12px; font-size:12px; color:var(--muted);">
+              Unit: <span class="mono" style="color:var(--text);" x-text="lastUnit"></span>
+            </div>
+          </div>
+        </template>
+        <template x-if="!lastEvent">
+          <div style="color:var(--muted); font-size:14px; padding-top:8px;">— Belum ada event —</div>
+        </template>
+      </div>
+
+      <!-- HISTORY -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Riwayat Gempa</span>
+          <span class="mono" style="font-size:10px; color:var(--muted);" x-text="events.length + ' records'"></span>
+        </div>
+        <div style="max-height:200px; overflow-y:auto;">
+          <template x-if="events.length === 0">
+            <div style="padding:24px; text-align:center; color:var(--muted); font-size:13px;">
+              Belum ada event terdeteksi
+            </div>
+          </template>
+          <template x-for="(e, i) in events" :key="e.id">
+            <div class="event-row" :class="i === 0 && newAlert ? 'new-alert' : ''">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span style="width:6px; height:6px; border-radius:50%; background:var(--red); flex-shrink:0;"
+                  :style="i === 0 ? 'box-shadow:0 0 6px var(--red)' : 'opacity:0.4'"></span>
+                <span class="mono" style="font-size:12px; color:var(--amber);" x-text="e.detected_at"></span>
+              </div>
+              <span class="mono" style="font-size:11px; color:var(--muted);" x-text="e.unit"></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- RECIPIENTS + ACTIONS -->
+    <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:12px;">
+
+      <!-- RECIPIENTS -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Penerima WhatsApp</span>
+          <span class="mono" style="font-size:10px; color:var(--muted);" x-text="recipients.length + ' terdaftar'"></span>
+        </div>
+
+        <!-- LIST -->
+        <div style="max-height:180px; overflow-y:auto; border-bottom:1px solid var(--border);">
+          <template x-if="recipients.length === 0">
+            <div style="padding:20px; text-align:center; color:var(--muted); font-size:13px;">
+              Belum ada penerima
+            </div>
+          </template>
+          <template x-for="r in recipients" :key="r.id">
+            <div class="event-row">
+              <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                <span class="badge" :class="r.type === 'group' ? 'badge-group' : 'badge-personal'"
+                  x-text="r.type === 'group' ? 'Grup' : 'Personal'"></span>
+                <span style="font-weight:600; color:#fff; white-space:nowrap;" x-text="r.name"></span>
+                <span class="mono" style="font-size:10px; color:var(--muted); overflow:hidden; text-overflow:ellipsis;" x-text="r.chat_id"></span>
+              </div>
+              <button class="btn-delete" @click="deleteRecipient(r.id)">✕</button>
+            </div>
+          </template>
+        </div>
+
+        <!-- ADD FORM -->
+        <div style="padding:12px; border-top:1px solid var(--border);">
+
+          <!-- Tab toggle -->
+          <div style="display:flex; gap:6px; margin-bottom:10px;">
+            <button @click="addMode='manual'"
+              :style="addMode==='manual' ? 'color:var(--amber);border-color:var(--amber)' : ''"
+              class="btn btn-ghost" style="flex:1; font-size:11px; padding:5px;">Manual</button>
+            <button @click="addMode='search'"
+              :style="addMode==='search' ? 'color:var(--amber);border-color:var(--amber)' : ''"
+              class="btn btn-ghost" style="flex:1; font-size:11px; padding:5px;">Cari Grup WA</button>
+            <button @click="addMode='link'"
+              :style="addMode==='link' ? 'color:var(--amber);border-color:var(--amber)' : ''"
+              class="btn btn-ghost" style="flex:1; font-size:11px; padding:5px;">Invite Link</button>
+          </div>
+
+          <!-- MANUAL -->
+          <div x-show="addMode==='manual'">
+            <div style="display:grid; grid-template-columns: 80px 1fr 1fr auto; gap:6px;">
+              <select x-model="newType" class="inp">
+                <option value="personal">Personal</option>
+                <option value="group">Grup</option>
+              </select>
+              <input x-model="newName" placeholder="Nama" class="inp" />
+              <input x-model="newChatId"
+                :placeholder="newType === 'group' ? 'ID@g.us' : '628xxx'"
+                class="inp" @keyup.enter="addRecipient()" />
+              <button @click="addRecipient()" class="btn btn-amber" style="padding:7px 12px;">+</button>
+            </div>
+          </div>
+
+          <!-- SEARCH GRUP -->
+          <div x-show="addMode==='search'">
+            <div style="display:flex; gap:6px; margin-bottom:8px;">
+              <input x-model="groupQuery" placeholder="Ketik nama grup..." class="inp"
+                @keyup.enter="searchGroups()" style="flex:1" />
+              <button @click="searchGroups()" class="btn btn-ghost" style="padding:7px 12px;"
+                :disabled="groupSearching" x-text="groupSearching ? '...' : 'Cari'"></button>
+            </div>
+            <div style="max-height:120px; overflow-y:auto;">
+              <template x-if="groupResults.length === 0 && groupSearched">
+                <div style="font-size:12px; color:var(--muted); padding:8px 0;">Grup tidak ditemukan</div>
+              </template>
+              <template x-for="g in groupResults" :key="g.id">
+                <div style="display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-radius:3px; background:#0a1018; margin-bottom:4px;">
+                  <div>
+                    <span style="font-weight:600; color:#fff; font-size:13px;" x-text="g.subject"></span>
+                    <span class="mono" style="font-size:10px; color:var(--muted); margin-left:8px;" x-text="g.size + ' anggota'"></span>
+                  </div>
+                  <button @click="addGroupFromSearch(g)" class="btn btn-amber" style="padding:3px 10px; font-size:11px;">+</button>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- INVITE LINK -->
+          <div x-show="addMode==='link'">
+            <div style="display:flex; gap:6px;">
+              <input x-model="inviteLink" placeholder="https://chat.whatsapp.com/..." class="inp"
+                style="flex:1" @keyup.enter="joinByLink()" />
+              <button @click="joinByLink()" class="btn btn-ghost" style="padding:7px 12px;"
+                :disabled="linkLoading" x-text="linkLoading ? '...' : 'Join & Tambah'"></button>
+            </div>
+            <div style="font-size:10px; color:var(--muted); margin-top:4px;">
+              Nama grup akan otomatis terisi setelah join
+            </div>
+          </div>
+
+          <div x-show="formError" x-text="formError"
+            style="margin-top:6px; font-size:11px; color:var(--red);"></div>
+        </div>
+      </div>
+
+      <!-- ACTIONS -->
+      <div class="card" style="padding:20px; display:flex; flex-direction:column; gap:12px;">
+        <div>
+          <div class="card-label" style="margin-bottom:12px;">Kontrol Sistem</div>
+          <div class="accent-line"></div>
+        </div>
+
+        <!-- Status WA -->
+        <div style="background:#0a1018; border:1px solid var(--border); border-radius:3px; padding:12px;">
+          <div style="font-size:11px; color:var(--muted); margin-bottom:4px; letter-spacing:0.1em;">STATUS WA SESSION</div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span class="status-dot online"></span>
+            <span class="mono" style="font-size:12px; color:var(--green);">WORKING</span>
+          </div>
+          <div class="mono" style="font-size:10px; color:var(--muted); margin-top:4px;">6282119661621</div>
+        </div>
+
+        <button @click="testWa()" :disabled="testLoading" class="btn btn-ghost" style="width:100%;">
+          <span x-text="testLoading ? '⟳ Mengirim...' : '📤 Test Kirim WA'"></span>
+        </button>
+
+        <button @click="simulateAlert()" class="btn btn-danger" style="width:100%;">
+          ⚠ Simulasi Alarm
+        </button>
+
+        <div style="margin-top:auto; padding-top:8px; border-top:1px solid var(--border);">
+          <div style="font-size:10px; color:var(--muted); line-height:1.6;">
+            <div>Unit: <span class="mono">QuakeNotify-1</span></div>
+            <div>Port: <span class="mono">/dev/cu.SLAB_USBtoUART</span></div>
+            <div>GPIO: <span class="mono">PIN 4 · 50ms poll</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end main -->
+
+  <!-- TOAST -->
+  <div x-show="toast" x-transition class="toast mono" x-text="toast"></div>
+
+<script>
+const TODAY = new Date().toISOString().slice(0, 10)
+
+// Seismograph
+const canvas = document.getElementById('seismo')
+const ctx = canvas.getContext('2d')
+let seismoData = []
+let alertMode = false
+let animFrame
+
+function resizeCanvas() {
+  canvas.width = canvas.offsetWidth * window.devicePixelRatio
+  canvas.height = canvas.offsetHeight * window.devicePixelRatio
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio)
+}
+
+function drawSeismo() {
+  const W = canvas.offsetWidth
+  const H = canvas.offsetHeight
+  ctx.clearRect(0, 0, W, H)
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(30,42,56,0.8)'
+  ctx.lineWidth = 0.5
+  for (let y = 0; y <= H; y += H/4) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke()
+  }
+
+  // Center line
+  ctx.strokeStyle = 'rgba(61,81,102,0.5)'
+  ctx.lineWidth = 0.5
+  ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke()
+
+  // Add new data point
+  const noise = alertMode
+    ? (Math.random() - 0.5) * H * 0.8
+    : (Math.random() - 0.5) * H * 0.06 + Math.sin(Date.now() / 800) * 2
+  seismoData.push(H/2 + noise)
+  if (seismoData.length > W) seismoData.shift()
+
+  // Draw line
+  ctx.beginPath()
+  ctx.strokeStyle = alertMode ? '#ef4444' : '#f59e0b'
+  ctx.lineWidth = alertMode ? 1.5 : 1
+  ctx.shadowColor = alertMode ? '#ef4444' : '#f59e0b'
+  ctx.shadowBlur = alertMode ? 8 : 3
+
+  seismoData.forEach((y, i) => {
+    if (i === 0) ctx.moveTo(i, y)
+    else ctx.lineTo(i, y)
+  })
+  ctx.stroke()
+  ctx.shadowBlur = 0
+
+  animFrame = requestAnimationFrame(drawSeismo)
+}
+
+window.addEventListener('resize', () => { resizeCanvas(); seismoData = [] })
+setTimeout(() => { resizeCanvas(); drawSeismo() }, 100)
+
+// App
+function app() {
+  return {
+    online: false,
+    events: [],
+    recipients: [],
+    lastEvent: null,
+    lastUnit: null,
+    newName: '',
+    newChatId: '',
+    newType: 'personal',
+    formError: '',
+    addMode: 'manual',
+    groupQuery: '',
+    groupResults: [],
+    groupSearching: false,
+    groupSearched: false,
+    inviteLink: '',
+    linkLoading: false,
+    toast: '',
+    testLoading: false,
+    alertFlash: false,
+    newAlert: false,
+    currentTime: '',
+    ws: null,
+
+    get todayCount() {
+      return this.events.filter(e => e.detected_at?.startsWith(TODAY)).length
+    },
+    get todayDate() {
+      return new Date().toLocaleDateString('id-ID', { day:'numeric', month:'long', year:'numeric' })
+    },
+    get lastEventTime() {
+      if (!this.lastEvent) return ''
+      return this.lastEvent.split(' ')[1] || ''
+    },
+    get lastEventDate() {
+      if (!this.lastEvent) return ''
+      return this.lastEvent.split(' ')[0] || ''
+    },
+
+    async init() {
+      await Promise.all([this.loadEvents(), this.loadRecipients()])
+      this.connectWs()
+      this.startClock()
+    },
+
+    startClock() {
+      const tick = () => {
+        this.currentTime = new Date().toLocaleString('id-ID', {
+          hour: '2-digit', minute: '2-digit', second: '2-digit',
+          day: '2-digit', month: '2-digit', year: 'numeric'
+        })
+        setTimeout(tick, 1000)
+      }
+      tick()
+    },
+
+    connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+      this.ws = new WebSocket(`${proto}://${location.host}/ws`)
+      this.ws.onopen = () => this.online = true
+      this.ws.onclose = () => {
+        this.online = false
+        setTimeout(() => this.connectWs(), 3000)
+      }
+      this.ws.onmessage = (e) => {
+        const data = JSON.parse(e.data)
+        if (data.type === 'alert') {
+          this.events.unshift(data.event)
+          this.lastEvent = data.event.detected_at
+          this.lastUnit = data.event.unit
+          this.triggerAlert()
+        }
+      }
+    },
+
+    triggerAlert() {
+      this.alertFlash = true
+      this.newAlert = true
+      alertMode = true
+      setTimeout(() => { this.alertFlash = false; alertMode = false }, 3000)
+      setTimeout(() => { this.newAlert = false }, 2000)
+    },
+
+    async loadEvents() {
+      const r = await fetch('/api/events')
+      this.events = await r.json()
+      if (this.events.length) {
+        this.lastEvent = this.events[0].detected_at
+        this.lastUnit = this.events[0].unit
+      }
+    },
+
+    async loadRecipients() {
+      const r = await fetch('/api/recipients')
+      this.recipients = await r.json()
+    },
+
+    async addRecipient() {
+      this.formError = ''
+      if (!this.newName.trim()) { this.formError = 'Nama wajib diisi'; return }
+      if (!this.newChatId.trim()) { this.formError = 'Chat ID wajib diisi'; return }
+      const res = await fetch('/api/recipients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: this.newName, chat_id: this.newChatId, type: this.newType })
+      })
+      if (res.ok) {
+        this.newName = ''; this.newChatId = ''; this.newType = 'personal'
+        await this.loadRecipients()
+        this.showToast('✓ Penerima ditambahkan')
+      } else {
+        this.formError = 'Gagal — mungkin sudah terdaftar'
+      }
+    },
+
+    async searchGroups() {
+      this.groupSearching = true
+      this.groupSearched = false
+      const r = await fetch(`/api/groups/search?q=${encodeURIComponent(this.groupQuery)}`)
+      this.groupResults = await r.json()
+      this.groupSearching = false
+      this.groupSearched = true
+    },
+
+    async addGroupFromSearch(g) {
+      const res = await fetch('/api/recipients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: g.subject, chat_id: g.id, type: 'group' })
+      })
+      if (res.ok) {
+        await this.loadRecipients()
+        this.groupResults = []
+        this.groupQuery = ''
+        this.groupSearched = false
+        this.showToast(`✓ Grup "${g.subject}" ditambahkan`)
+      } else {
+        this.formError = 'Gagal — mungkin sudah terdaftar'
+      }
+    },
+
+    async joinByLink() {
+      this.linkLoading = true
+      this.formError = ''
+      const r = await fetch('/api/groups/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: this.inviteLink })
+      })
+      const data = await r.json()
+      if (data.id) {
+        // ambil nama grup
+        const gr = await fetch(`/api/groups/search?q=`)
+        const groups = await gr.json()
+        const found = groups.find(g => g.id === data.id)
+        const name = found?.subject || data.id
+        const res = await fetch('/api/recipients', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, chat_id: data.id, type: 'group' })
+        })
+        if (res.ok) {
+          await this.loadRecipients()
+          this.inviteLink = ''
+          this.showToast(`✓ Grup "${name}" ditambahkan`)
+        }
+      } else {
+        this.formError = 'Gagal join — cek invite link'
+      }
+      this.linkLoading = false
+    },
+
+    async deleteRecipient(id) {
+      await fetch(`/api/recipients/${id}`, { method: 'DELETE' })
+      await this.loadRecipients()
+      this.showToast('Penerima dihapus')
+    },
+
+    async testWa() {
+      this.testLoading = true
+      const r = await fetch('/api/test', { method: 'POST' })
+      const data = await r.json()
+      this.testLoading = false
+      this.showToast(data.status === 'sent'
+        ? `✓ Terkirim ke ${data.count} penerima`
+        : '⚠ Tidak ada penerima')
+    },
+
+    async simulateAlert() {
+      await fetch('/api/alert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unit: 'QuakeNotify-SIM' })
+      })
+    },
+
+    showToast(msg) {
+      this.toast = msg
+      setTimeout(() => this.toast = '', 3000)
+    }
+  }
+}
+</script>
+</body>
+</html>
