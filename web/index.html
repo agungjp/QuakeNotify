@@ -495,10 +495,18 @@
         <div style="background:#0a1018; border:1px solid var(--border); border-radius:3px; padding:12px;">
           <div style="font-size:11px; color:var(--muted); margin-bottom:4px; letter-spacing:0.1em;">STATUS WA SESSION</div>
           <div style="display:flex; align-items:center; gap:6px;">
-            <span class="status-dot online"></span>
-            <span class="mono" style="font-size:12px; color:var(--green);">WORKING</span>
+            <span class="status-dot"
+              :class="{
+                'online': waStatus.status === 'WORKING',
+                'offline': waStatus.status === 'UNREACHABLE' || waStatus.status === 'FAILED' || waStatus.status === 'ERROR'
+              }"
+              :style="waStatus.status === 'SCAN_QR' || waStatus.status === 'NOT_FOUND' || waStatus.status === 'LOADING' ? 'background:var(--amber); box-shadow:0 0 8px var(--amber)' : ''"></span>
+            <span class="mono" style="font-size:12px;"
+              :style="waStatus.status === 'WORKING' ? 'color:var(--green)' : (waStatus.status === 'SCAN_QR' || waStatus.status === 'NOT_FOUND' || waStatus.status === 'LOADING' ? 'color:var(--amber)' : 'color:var(--red)')"
+              x-text="waStatus.status"></span>
           </div>
-          <div class="mono" style="font-size:10px; color:var(--muted); margin-top:4px;">6282119661621</div>
+          <div class="mono" style="font-size:10px; color:var(--muted); margin-top:4px;"
+            x-text="waStatus.phone || '—'"></div>
         </div>
 
         <button @click="testWa()" :disabled="testLoading" class="btn btn-ghost" style="width:100%;">
@@ -609,6 +617,7 @@ function app() {
     newAlert: false,
     currentTime: '',
     ws: null,
+    waStatus: { status: 'LOADING', phone: '' },
 
     get todayCount() {
       return this.events.filter(e => e.detected_at?.startsWith(TODAY)).length
@@ -629,6 +638,8 @@ function app() {
       await Promise.all([this.loadEvents(), this.loadRecipients()])
       this.connectWs()
       this.startClock()
+      await this.pollWaStatus()
+      setInterval(() => this.pollWaStatus(), 30000)
     },
 
     startClock() {
@@ -780,6 +791,16 @@ function app() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ unit: 'QuakeNotify-SIM' })
       })
+    },
+
+    async pollWaStatus() {
+      try {
+        const r = await fetch('/api/waha/status')
+        const data = await r.json()
+        this.waStatus = data
+      } catch (e) {
+        this.waStatus = { status: 'UNREACHABLE', phone: '' }
+      }
     },
 
     showToast(msg) {
