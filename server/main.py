@@ -1,19 +1,16 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from datetime import datetime, timezone, timedelta
-
-WIB = timezone(timedelta(hours=7))
 import httpx
 import os
 import time
 
 from database import init_db, add_event, get_events, get_recipients, add_recipient, delete_recipient
 
-app = FastAPI(title="QuakeNotify")
-
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+WIB = timezone(timedelta(hours=7))
 
 WAHA_URL     = os.getenv("WAHA_URL", "http://waha:3000")
 WAHA_SESSION = os.getenv("WAHA_SESSION", "default")
@@ -21,9 +18,16 @@ WAHA_API_KEY = os.getenv("WAHA_API_KEY", "quakenotify")
 
 clients: list[WebSocket] = []
 last_wa_sent: float = 0
-WA_COOLDOWN = 60  # detik minimum antar WA
-last_wa_sent: float = 0
 WA_COOLDOWN = 30  # detik minimum antar WA
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+app = FastAPI(title="QuakeNotify", lifespan=lifespan)
+
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 async def broadcast(data: dict):
     for ws in clients[:]:
@@ -46,10 +50,6 @@ class RecipientPayload(BaseModel):
     name: str
     chat_id: str
     type: str = "personal"  # personal | group
-
-@app.on_event("startup")
-async def startup():
-    init_db()
 
 @app.post("/api/alert")
 async def receive_alert(payload: AlertPayload):
@@ -111,7 +111,6 @@ async def search_groups(q: str = ""):
             headers=headers, timeout=15
         )
     raw = r.json()
-    # response adalah object {id: {...}} bukan array
     groups = []
     for gid, data in raw.items():
         subject = data.get("subject", "") if isinstance(data, dict) else ""
