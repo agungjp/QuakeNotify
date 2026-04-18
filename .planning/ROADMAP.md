@@ -25,7 +25,12 @@ Tiga fase yang menyelesaikan 9 requirement tersisa untuk menjadikan QuakeNotify 
   2. Jika HTTP POST alert gagal, ESP32 mencoba ulang hingga 3x dengan backoff sebelum menyerah
   3. Developer bisa mengubah WiFi SSID, password, dan server IP tanpa menyentuh `main.cpp` — cukup edit satu file konfigurasi terpisah
   4. File konfigurasi firmware tidak ter-commit ke git (ada di `.gitignore`)
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Pisahkan config ke config.h, update .gitignore (INST-03)
+- [ ] 01-02-PLAN.md — WiFi auto-reconnect dengan cooldown 30 detik (FW-01)
+- [ ] 01-03-PLAN.md — HTTP retry 3x dengan exponential backoff (FW-02)
 
 ### Phase 2: Server Cleanup & Dashboard
 **Goal**: Server bebas dari tech debt kritis, alert WA terkirim paralel, dan dashboard menampilkan status WA yang akurat
@@ -57,6 +62,6 @@ Phases execute in numeric order: 1 → 2 → 3
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Firmware Hardening | 0/? | Not started | - |
+| 1. Firmware Hardening | 0/3 | Planned | - |
 | 2. Server Cleanup & Dashboard | 0/? | Not started | - |
 | 3. Windows Installer & Docs | 0/? | Not started | - |
