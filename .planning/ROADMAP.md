@@ -42,8 +42,13 @@ Plans:
   3. Jika ada 5 recipient WA, semua 5 pesan dikirim paralel — bukan satu per satu
   4. Dashboard menampilkan status WA session yang real (CONNECTED / DISCONNECTED / SCAN_QR) yang diambil dari Waha API, bukan hardcoded
   5. `/api/groups/join` dan `/api/groups/search` mengembalikan error terstruktur saat Waha gagal, bukan crash 500
-**Plans**: TBD
-**UI hint**: yes
+**Plans**: 4 plans
+
+Plans:
+- [ ] 02-01-PLAN.md — Hapus duplicate variable, migrasi ke lifespan context manager (SRV-01)
+- [ ] 02-02-PLAN.md — Parallelkan WA send dengan asyncio.gather, fix WebSocket concurrent mutation (SRV-02)
+- [ ] 02-03-PLAN.md — Group API error handling: try/except + structured errors (SRV-03)
+- [ ] 02-04-PLAN.md — Endpoint /api/waha/status + dashboard polling real-time (DASH-01)
 
 ### Phase 3: Windows Installer & Docs
 **Goal**: Pengguna non-tech di Windows bisa menginstall dan menjalankan QuakeNotify dengan panduan yang jelas
@@ -63,5 +68,5 @@ Phases execute in numeric order: 1 → 2 → 3
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Firmware Hardening | 3/3 | Complete | 2026-04-18 |
-| 2. Server Cleanup & Dashboard | 0/? | Not started | - |
+| 2. Server Cleanup & Dashboard | 0/4 | Planned | - |
 | 3. Windows Installer & Docs | 0/? | Not started | - |
