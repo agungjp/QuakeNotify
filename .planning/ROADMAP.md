@@ -11,7 +11,7 @@ Tiga fase yang menyelesaikan 9 requirement tersisa untuk menjadikan QuakeNotify 
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 1: Firmware Hardening** - ESP32 reconnect otomatis, retry HTTP, dan konfigurasi tanpa edit source code
-- [ ] **Phase 2: Server Cleanup & Dashboard** - Bersihkan tech debt server, parallelkan WA send, tampilkan status WA yang real
+- [x] **Phase 2: Server Cleanup & Dashboard** - Bersihkan tech debt server, parallelkan WA send, tampilkan status WA yang real
 - [ ] **Phase 3: Windows Installer & Docs** - PowerShell installer satu klik dan README panduan non-tech
 
 ## Phase Details
@@ -68,5 +68,5 @@ Phases execute in numeric order: 1 → 2 → 3
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Firmware Hardening | 3/3 | Complete | 2026-04-18 |
-| 2. Server Cleanup & Dashboard | 0/4 | Planned | - |
+| 2. Server Cleanup & Dashboard | 4/4 | Complete | 2026-04-18 |
 | 3. Windows Installer & Docs | 0/? | Not started | - |
