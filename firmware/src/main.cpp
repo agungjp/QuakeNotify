@@ -57,27 +57,44 @@ void sendAlert() {
     return;
   }
 
-  #ifdef ESP8266
-    WiFiClient client;
-    HTTPClient http;
-    http.begin(client, SERVER_URL);
-  #else
-    HTTPClient http;
-    http.begin(SERVER_URL);
-  #endif
-
-  http.addHeader("Content-Type", "application/json");
-
   JsonDocument doc;
   doc["unit"]      = "QuakeNotify-1";
   doc["timestamp"] = millis();
-
   String body;
   serializeJson(doc, body);
 
-  int code = http.POST(body);
-  Serial.printf("[HTTP] POST %s → %d\n", SERVER_URL, code);
-  http.end();
+  const int MAX_RETRY  = 3;
+  const int BACKOFF_MS = 1000; // backoff: 1s, 2s, 4s (× 2^(attempt-1))
+
+  for (int attempt = 1; attempt <= MAX_RETRY; attempt++) {
+    #ifdef ESP8266
+      WiFiClient client;
+      HTTPClient http;
+      http.begin(client, SERVER_URL);
+    #else
+      HTTPClient http;
+      http.begin(SERVER_URL);
+    #endif
+
+    http.addHeader("Content-Type", "application/json");
+    int code = http.POST(body);
+    http.end();
+
+    if (code >= 200 && code < 300) {
+      Serial.printf("[HTTP] POST OK (attempt %d/%d) → %d\n", attempt, MAX_RETRY, code);
+      return;
+    }
+
+    Serial.printf("[HTTP] POST gagal (attempt %d/%d) → %d\n", attempt, MAX_RETRY, code);
+
+    if (attempt < MAX_RETRY) {
+      int wait = BACKOFF_MS * (1 << (attempt - 1)); // 1000ms, 2000ms, 4000ms
+      Serial.printf("[HTTP] Retry dalam %d ms...\n", wait);
+      delay(wait);
+    }
+  }
+
+  Serial.printf("[HTTP] Gagal setelah %d attempt — alert tidak terkirim\n", MAX_RETRY);
 }
 
 // ── Setup & Loop ─────────────────────────────────────────────
