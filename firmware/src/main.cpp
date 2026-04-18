@@ -10,9 +10,9 @@
 #include <ArduinoJson.h>
 
 // ── Konfigurasi ──────────────────────────────────────────────
-const char* WIFI_SSID     = "YOUR_WIFI_SSID";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const char* SERVER_URL    = "http://YOUR_SERVER_IP:8000/api/alert";
+// WiFi SSID, password, dan SERVER_URL ada di firmware/src/config.h
+// Salin config.h.example ke config.h dan isi nilainya sebelum build.
+#include "config.h"
 
 #ifdef ESP8266
   #define PIN_BUZZER    A0   // ESP8266 hanya punya 1 ADC pin (A0), max 1V
