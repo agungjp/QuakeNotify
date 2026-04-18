@@ -4,6 +4,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from datetime import datetime, timezone, timedelta
+import asyncio
 import httpx
 import os
 import time
@@ -34,7 +35,10 @@ async def broadcast(data: dict):
         try:
             await ws.send_json(data)
         except Exception:
-            clients.remove(ws)
+            try:
+                clients.remove(ws)
+            except ValueError:
+                pass  # sudah diremove oleh handler lain
 
 def build_chat_id(r: dict) -> str:
     chat_id = r["chat_id"]
@@ -71,7 +75,7 @@ async def receive_alert(payload: AlertPayload):
             f"Harap waspada dan ikuti prosedur keselamatan."
         )
         async with httpx.AsyncClient() as client:
-            for r in recipients:
+            async def send_one(r):
                 try:
                     await client.post(f"{WAHA_URL}/api/sendText", headers=headers, json={
                         "session": WAHA_SESSION,
@@ -80,6 +84,8 @@ async def receive_alert(payload: AlertPayload):
                     }, timeout=10)
                 except Exception as e:
                     print(f"[WA] Gagal kirim ke {r['chat_id']}: {e}")
+
+            await asyncio.gather(*[send_one(r) for r in recipients], return_exceptions=True)
     else:
         print(f"[WA] Cooldown aktif, skip kirim ({int(WA_COOLDOWN - (now_ts - last_wa_sent))}s lagi)")
 
@@ -140,7 +146,7 @@ async def test_wa():
         return {"status": "no recipients"}
     headers = {"X-Api-Key": WAHA_API_KEY}
     async with httpx.AsyncClient() as client:
-        for r in recipients:
+        async def send_test(r):
             try:
                 await client.post(f"{WAHA_URL}/api/sendText", headers=headers, json={
                     "session": WAHA_SESSION,
@@ -149,6 +155,8 @@ async def test_wa():
                 }, timeout=10)
             except Exception as e:
                 print(f"[WA] Gagal kirim ke {r['chat_id']}: {e}")
+
+        await asyncio.gather(*[send_test(r) for r in recipients], return_exceptions=True)
     return {"status": "sent", "count": len(recipients)}
 
 @app.websocket("/ws")
@@ -159,6 +167,9 @@ async def websocket_endpoint(ws: WebSocket):
         while True:
             await ws.receive_text()
     except WebSocketDisconnect:
-        clients.remove(ws)
+        try:
+            clients.remove(ws)
+        except ValueError:
+            pass
 
 app.mount("/", StaticFiles(directory="/web", html=True), name="web")
