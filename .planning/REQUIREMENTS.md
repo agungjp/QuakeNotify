@@ -53,12 +53,12 @@
 
 | REQ-ID | Phase | Status |
 |--------|-------|--------|
-| FW-01 | — | Pending |
-| FW-02 | — | Pending |
-| SRV-01 | — | Pending |
-| SRV-02 | — | Pending |
-| SRV-03 | — | Pending |
-| DASH-01 | — | Pending |
-| INST-01 | — | Pending |
-| INST-02 | — | Pending |
-| INST-03 | — | Pending |
+| FW-01 | Phase 1 | Pending |
+| FW-02 | Phase 1 | Pending |
+| INST-03 | Phase 1 | Pending |
+| SRV-01 | Phase 2 | Pending |
+| SRV-02 | Phase 2 | Pending |
+| SRV-03 | Phase 2 | Pending |
+| DASH-01 | Phase 2 | Pending |
+| INST-01 | Phase 3 | Pending |
+| INST-02 | Phase 3 | Pending |
