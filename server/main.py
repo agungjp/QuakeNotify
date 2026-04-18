@@ -108,6 +108,31 @@ def remove_recipient(rid: int):
     delete_recipient(rid)
     return {"status": "ok"}
 
+@app.get("/api/waha/status")
+async def waha_status():
+    headers = {"X-Api-Key": WAHA_API_KEY}
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(f"{WAHA_URL}/api/sessions", headers=headers, timeout=5)
+        r.raise_for_status()
+        sessions = r.json()
+        for s in sessions:
+            if s.get("name") == WAHA_SESSION:
+                status = s.get("status", "UNKNOWN")
+                me = s.get("me", {})
+                return {
+                    "status": status,
+                    "session": WAHA_SESSION,
+                    "phone": me.get("id", "").replace("@c.us", "") if me else ""
+                }
+        return {"status": "NOT_FOUND", "session": WAHA_SESSION, "phone": ""}
+    except httpx.RequestError as e:
+        print(f"[WAHA] Status check gagal: {e}")
+        return {"status": "UNREACHABLE", "session": WAHA_SESSION, "phone": ""}
+    except httpx.HTTPStatusError as e:
+        print(f"[WAHA] Status HTTP error {e.response.status_code}")
+        return {"status": "ERROR", "session": WAHA_SESSION, "phone": ""}
+
 @app.get("/api/groups/search")
 async def search_groups(q: str = ""):
     headers = {"X-Api-Key": WAHA_API_KEY}
