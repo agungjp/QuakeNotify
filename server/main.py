@@ -19,7 +19,7 @@ WAHA_API_KEY = os.getenv("WAHA_API_KEY", "quakenotify")
 
 clients: list[WebSocket] = []
 last_wa_sent: float = 0
-WA_COOLDOWN = 30  # detik minimum antar WA
+WA_COOLDOWN = 0  # detik minimum antar WA
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
