@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: complete
 stopped_at: All phases complete — milestone v1.0 done
-last_updated: "2026-04-19"
-last_activity: 2026-04-19 -- Deploy ke Mac client berhasil, ESP8266 di-flash, WA aktif
+last_updated: "2026-04-28"
+last_activity: 2026-04-28 -- Debug WiFi ESP8266 via SSH Tailscale — firmware diupload ulang, WiFi belum konek
 progress:
   total_phases: 3
   completed_phases: 3
@@ -77,6 +77,18 @@ Progress: [██████████] 100%
 
 ## Session Continuity
 
-Last session: 2026-04-19
-Stopped at: ESP8266 di-flash dengan config hotspot iPhone, menunggu test end-to-end
-Resume file: None
+Last session: 2026-04-28
+Stopped at: ESP8266 firmware diupload via SSH Tailscale ke Mac teman (nw@100.95.142.62). WiFi ESP8266 gagal konek ke hotspot iPhone. Sudah tambah WiFi scan log ke firmware. Perlu lihat output scan (Scan: X networks) setelah RST board untuk diagnosa apakah SSID iPhone terlihat.
+
+### Perubahan sesi 2026-04-28
+- Remote access via Tailscale SSH ke `nw@100.95.142.62`
+- Firmware diupload beberapa kali via `~/.platformio/penv/bin/pio run -e esp8266 --target upload`
+- `platformio.ini`: upload_port difix ke `/dev/cu.usbserial-10`, tambah `upload_speed = 115200`
+- `firmware/src/main.cpp`: tambah WiFi scan log, tambah `WiFi.persistent(false)`, timeout naik ke 60 tries, ADC log dimatikan, tambah status code log saat WiFi gagal
+- `firmware/src/config.h`: password difix ke `bolekkakak` (sebelumnya salah `bukakkakak`), SERVER_URL `http://172.20.10.2:8000/api/alert`
+
+### Next action
+1. Buka serial monitor, tekan RST di board ESP8266
+2. Lihat output `Scan: X networks` — apakah `iPhone` muncul di list
+3. Kalau tidak muncul → iPhone hotspot tidak broadcast / ESP8266 tidak dalam jangkauan
+4. Kalau muncul tapi gagal konek → cek password lagi atau coba hotspot lain
