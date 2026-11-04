@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Dokumentasi QuakeNotify</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800;900&family=Barlow:wght@400;500;600&family=Share+Tech+Mono&display=swap">
+<style>
+/* Layout: satu kolom baca ±70ch; alur sistem sebagai pita stasiun; rumus sebagai "kartu langkah" bernomor karena memang berurutan. */
+:root {
+  --bg: #0a0e14; --surface: #111822; --line: #1f2b3a; --fg: #d3dde8; --muted: #7d93aa;
+  --amber: #f5a524; --red: #ef5350; --green: #34c46a; --code-bg: #0d131b;
+  --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --body: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'Share Tech Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  --bg: #f4f6f8; --surface: #ffffff; --line: #d9e0e8; --fg: #17212c; --muted: #5a6b7d;
+  --amber: #b86e00; --red: #c62828; --green: #1d8a48; --code-bg: #eef2f6; color-scheme: light; } }
+:root[data-theme="light"] {
+  --bg: #f4f6f8; --surface: #ffffff; --line: #d9e0e8; --fg: #17212c; --muted: #5a6b7d;
+  --amber: #b86e00; --red: #c62828; --green: #1d8a48; --code-bg: #eef2f6; color-scheme: light; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 400 16px/1.6 var(--body); }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.05; margin: 0; }
+h1 { font-size: clamp(40px, 7vw, 64px); font-weight: 900; letter-spacing: 0.01em; }
+h1 span { color: var(--amber); }
+h2 { font-size: 30px; font-weight: 800; margin-top: 56px; margin-bottom: 14px; }
+h3 { font-size: 20px; font-weight: 800; }
+p { margin: 0 0 12px; max-width: 70ch; }
+.lead { font-size: 18px; color: var(--muted); margin-top: 12px; }
+.mono { font-family: var(--mono); }
+.label { font-family: var(--display); font-weight: 600; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+a { color: var(--amber); }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* Alur sistem */
+.flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin-top: 18px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--surface); overflow: hidden; }
+.stop { padding: 16px 14px; border-right: 1px solid var(--line); position: relative; min-width: 0; }
+.stop:last-child { border-right: 0; }
+.stop:not(:last-child)::after { content: '›'; position: absolute; right: -9px; top: 18px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--bg); border: 1px solid var(--line); color: var(--amber); font: 700 14px/16px var(--body); text-align: center; z-index: 1; }
+.stop b { display: block; font-family: var(--display); font-size: 18px; font-weight: 800; margin: 4px 0 6px; }
+.stop small { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; }
+@media (max-width: 720px) {
+  .flow { grid-template-columns: 1fr; }
+  .stop { border-right: 0; border-bottom: 1px solid var(--line); }
+  .stop:last-child { border-bottom: 0; }
+  .stop:not(:last-child)::after { content: '⌄'; right: 16px; top: auto; bottom: -10px; line-height: 14px; }
+}
+
+/* Langkah rumus */
+.steps { display: grid; gap: 12px; margin-top: 8px; }
+.step { display: grid; grid-template-columns: 44px 1fr; gap: 14px; padding: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+.step-n { font: 900 34px/1 var(--display); color: var(--amber); }
+.step > div { min-width: 0; }
+.formula { font-family: var(--mono); font-size: 17px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 3px;
+  padding: 10px 12px; margin: 10px 0; overflow-x: auto; white-space: nowrap; }
+.formula em { font-style: normal; color: var(--amber); }
+.why { font-size: 14px; color: var(--muted); }
+
+/* Kalkulator */
+.calc { margin-top: 12px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+.calc-in { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.calc-in input[type=range] { flex: 1; min-width: 200px; accent-color: var(--amber); }
+.calc-in output { font: 900 28px/1 var(--display); min-width: 3ch; color: var(--amber); font-variant-numeric: tabular-nums; }
+.calc-out { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+.cell { padding: 12px; border: 1px solid var(--line); border-radius: 3px; background: var(--code-bg); min-width: 0; }
+.cell .v { font: 800 26px/1.1 var(--display); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.cell .v small { font-size: 14px; color: var(--muted); margin-left: 3px; }
+.bar { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; height: 18px; margin-top: 16px; align-items: end; }
+.bar i { display: block; border-radius: 1px; background: var(--line); height: calc(30% + var(--n) * 7.5%); transition: background-color 200ms; }
+.bar i.lo { background: var(--green); } .bar i.mid { background: var(--amber); } .bar i.hi { background: var(--red); }
+.bar-axis { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; font: 11px var(--mono); color: var(--muted); text-align: center; margin-top: 4px; }
+@media (max-width: 560px) { .calc-out { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Tabel */
+.table-wrap { overflow-x: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; min-width: 520px; background: var(--surface); }
+th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); font-size: 14px; }
+th { font-family: var(--display); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+tr.mark td { background: color-mix(in srgb, var(--amber) 10%, transparent); }
+
+.note { border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--line)); background: color-mix(in srgb, var(--amber) 7%, var(--surface));
+  border-radius: 4px; padding: 16px 18px; margin-top: 12px; }
+.note ul { margin: 6px 0 0; padding-left: 20px; } .note li { margin-bottom: 6px; max-width: 68ch; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+footer { margin-top: 56px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.topnav { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent);
+  border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
+.topnav .in { max-width: 860px; margin: 0 auto; display: flex; align-items: center; gap: 16px; padding-block: 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.topnav a.back { font: 600 14px var(--display); letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; color: var(--fg);
+  border: 1px solid var(--line); border-radius: 3px; padding: 5px 10px; }
+.topnav a.back:hover { border-color: var(--amber); color: var(--amber); }
+.topnav .brand { font: 900 18px var(--display); margin-left: auto; }
+.topnav .brand span { color: var(--amber); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 22px; }
+.toc a { font: 500 13px var(--body); text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+.toc a:hover { color: var(--amber); border-color: var(--amber); }
+h2 { scroll-margin-top: 64px; }
+.api td:first-child { white-space: nowrap; }
+.method { font: 12px var(--mono); padding: 1px 6px; border-radius: 2px; border: 1px solid var(--line); margin-right: 6px; color: var(--amber); }
+.trouble { display: grid; gap: 10px; margin-top: 8px; }
+.trouble details { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 12px 16px; }
+.trouble summary { cursor: pointer; font-weight: 600; }
+.trouble details[open] summary { margin-bottom: 8px; }
+.trouble p { font-size: 15px; }
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Navigasi"><div class="in">
+  <a class="back" href="/">← Dashboard</a>
+  <span class="label">Dokumentasi</span>
+  <span class="brand">QUAKE<span>NOTIFY</span></span>
+</div></nav>
+<div class="wrap">
+  <header>
+    <div class="label">Seismic Early Warning System</div>
+    <h1>QUAKE<span>NOTIFY</span></h1>
+    <p class="lead">Panduan lengkap: bagaimana getaran berubah menjadi angka SR di dashboard dan pesan peringatan di WhatsApp, rumus di setiap langkah, cara pakai, dan cara mengatasi masalah.</p>
+    <nav class="toc" aria-label="Daftar isi">
+      <a href="#alur">Alur sistem</a><a href="#esp">Di dalam ESP</a><a href="#rumus">Rumus</a><a href="#hitung">Coba hitung</a>
+      <a href="#acuan">Tabel acuan</a><a href="#pakai">Cara pakai dashboard</a><a href="#wa">WhatsApp</a><a href="#pin">Pin &amp; perintah</a>
+      <a href="#api">API</a><a href="#masalah">Mengatasi masalah</a><a href="#batasan">Batasan</a>
+    </nav>
+  </header>
+
+  <h2 id="alur">Alur sistem</h2>
+  <p>Satu sensor di rumah mengirim ke satu laptop. Laptop itu menyimpan, menghitung skala, menampilkan peta, dan mengirim WhatsApp.</p>
+  <div class="flow" role="list">
+    <div class="stop" role="listitem"><span class="label">Sensor</span><b>ADXL335</b><small>Accelerometer analog. Satu sumbu disambung ke A0 (330 mV per g).</small></div>
+    <div class="stop" role="listitem"><span class="label">Board</span><b>ESP8266</b><small>Baca 50×/detik, deteksi guncangan, bunyikan buzzer, tampilkan di OLED.</small></div>
+    <div class="stop" role="listitem"><span class="label">Jaringan</span><b>WiFi "RA"</b><small>Hotspot HP. ESP dan laptop client harus di WiFi yang sama.</small></div>
+    <div class="stop" role="listitem"><span class="label">Laptop client</span><b>Server</b><small>Simpan event, hitung g → MMI → SR, siarkan ke web.</small></div>
+    <div class="stop" role="listitem"><span class="label">Output</span><b>Web + WA</b><small>Dashboard peta beranimasi dan pesan ke grup "Quake Notify".</small></div>
+  </div>
+
+  <h2 id="esp">Di dalam ESP8266</h2>
+  <div class="two">
+    <div>
+      <h3>Mengenali guncangan</h3>
+      <p>Saat menyala, ESP membaca sensor 100 kali selagi diam. Rata-ratanya jadi <b>baseline</b> (sekitar 609). Setiap 20 ms ESP membaca lagi dan menghitung selisihnya:</p>
+      <div class="formula">delta = |raw − baseline|</div>
+      <p>Supaya ketukan sekali tidak dianggap gempa, ESP menghitung per jendela 300 ms. Baru disebut guncangan kalau <b>minimal 5 dari ±15 bacaan</b> melewati threshold <b>15</b>.</p>
+    </div>
+    <div>
+      <h3>Saat guncangan terjadi</h3>
+      <p>LED menyala, OLED menulis "!!! GEMPA !!!", lalu ESP mengirim ke server. Selama masih bergetar, kiriman diulang <b>tiap 2 detik</b> beserta puncak delta sejak kiriman terakhir.</p>
+      <p>Buzzer berpola <b>tit · tit · tit, diam 1,2 detik</b>. Bunyi berhenti 1 detik setelah guncangan reda, paling lama 8 detik per kejadian. Tombol <b>FLASH</b> di board membisukannya.</p>
+    </div>
+  </div>
+
+  <h2 id="rumus">Dari angka sensor ke skala Richter</h2>
+  <p>Empat langkah. Langkah 1 dihitung di ESP, langkah 2–4 di server (<span class="mono">server/database.py</span>, fungsi <span class="mono">estimate_scale</span>). Contoh di setiap langkah memakai tes ESP sungguhan: delta 16.</p>
+  <div class="steps">
+    <div class="step"><div class="step-n">1</div><div>
+      <h3>Angka sensor → percepatan (g)</h3>
+      <div class="formula">g = delta ÷ <em>102,3</em> &nbsp;→&nbsp; 16 ÷ 102,3 = <em>0,156 g</em></div>
+      <p class="why">ADXL335 mengeluarkan 330 mV untuk 1 g. Pin A0 NodeMCU membaca 0–3,3 V sebagai 0–1023, jadi satu angka ≈ 3,23 mV. 330 ÷ 3,23 ≈ 102,3 angka per g. Nilai ini teoretis dan bisa dikalibrasi (lihat Batasan).</p>
+    </div></div>
+    <div class="step"><div class="step-n">2</div><div>
+      <h3>g → percepatan tanah puncak (PGA)</h3>
+      <div class="formula">PGA = g × <em>980,665</em> cm/s² &nbsp;→&nbsp; 0,156 × 980,665 = <em>153 cm/s²</em></div>
+      <p class="why">1 g sama dengan 980,665 cm/s². Rumus intensitas di langkah berikutnya memakai satuan cm/s².</p>
+    </div></div>
+    <div class="step"><div class="step-n">3</div><div>
+      <h3>PGA → intensitas MMI</h3>
+      <div class="formula">MMI = 3,66 × log₁₀(PGA) − 1,66 &nbsp;→&nbsp; 3,66 × 2,185 − 1,66 = <em>6,3 (VI Kuat)</em></div>
+      <div class="formula">bila hasilnya &lt; V: &nbsp;MMI = 2,20 × log₁₀(PGA) + 1,00</div>
+      <p class="why">Rumus Wald dkk. (1999) yang dipakai USGS untuk ShakeMap. Skala MMI ini juga dipakai BMKG saat menulis "dirasakan III MMI". Hasil dibatasi 1–12.</p>
+    </div></div>
+    <div class="step"><div class="step-n">4</div><div>
+      <h3>MMI → perkiraan SR</h3>
+      <div class="formula">SR = 1 + ⅔ × MMI &nbsp;→&nbsp; 1 + ⅔ × 6,3 = <em>5,2 SR</em></div>
+      <p class="why">Hubungan Gutenberg-Richter (1956) antara magnitudo dan intensitas di pusat gempa. Karena itu SR di sini adalah perkiraan dengan anggapan sensor berada dekat pusat gempa.</p>
+    </div></div>
+  </div>
+
+  <h2 id="hitung">Coba hitung</h2>
+  <p>Geser delta untuk melihat hasil setiap langkah. Rumusnya sama dengan yang dijalankan server.</p>
+  <div class="calc">
+    <div class="calc-in">
+      <label for="delta" class="label">Delta sensor</label>
+      <input id="delta" type="range" min="1" max="300" value="16" step="1">
+      <output id="deltaOut" for="delta">16</output>
+    </div>
+    <div class="calc-out" aria-live="polite">
+      <div class="cell"><div class="label">Percepatan</div><div class="v" id="outG">–</div></div>
+      <div class="cell"><div class="label">PGA</div><div class="v" id="outPga">–</div></div>
+      <div class="cell"><div class="label">Intensitas</div><div class="v" id="outMmi">–</div></div>
+      <div class="cell"><div class="label">Perkiraan</div><div class="v" id="outSr">–</div></div>
+    </div>
+    <div class="bar" id="bar" aria-hidden="true"></div>
+    <div class="bar-axis" aria-hidden="true"><span>1</span><span></span><span>3</span><span></span><span>5</span><span></span><span>7</span><span></span><span>9</span></div>
+  </div>
+
+  <h2 id="acuan">Tabel acuan</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Delta</th><th>Percepatan</th><th>PGA</th><th>MMI</th><th>Perkiraan</th><th>Arti</th></tr></thead>
+    <tbody>
+      <tr><td class="num">8</td><td class="num">0,078 g</td><td class="num">77 cm/s²</td><td>V Agak kuat</td><td class="num">4,5 SR</td><td>Gangguan saat diam</td></tr>
+      <tr class="mark"><td class="num">15</td><td class="num">0,147 g</td><td class="num">144 cm/s²</td><td>VI Kuat</td><td class="num">5,2 SR</td><td>Threshold sekarang</td></tr>
+      <tr><td class="num">30</td><td class="num">0,293 g</td><td class="num">288 cm/s²</td><td>VII Sangat kuat</td><td class="num">5,9 SR</td><td></td></tr>
+      <tr><td class="num">50</td><td class="num">0,489 g</td><td class="num">479 cm/s²</td><td>VIII Merusak</td><td class="num">6,4 SR</td><td></td></tr>
+      <tr><td class="num">100</td><td class="num">0,978 g</td><td class="num">959 cm/s²</td><td>IX Hebat</td><td class="num">7,2 SR</td><td></td></tr>
+      <tr><td class="num">300</td><td class="num">2,933 g</td><td class="num">2.876 cm/s²</td><td>XI Ekstrem</td><td class="num">8,3 SR</td><td>Batas ukur ADXL335 (±3 g)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2 id="pakai">Cara pakai dashboard</h2>
+  <div class="two">
+    <div>
+      <h3>Peta dan panel kanan</h3>
+      <p>Peta menampilkan titik <b>sensor</b> (kuning, berdenyut pelan) dan gempa terkini dari <b>BMKG</b>. Lingkaran merah berarti gempa 24 jam terakhir, kuning lebih lama. Ukuran lingkaran mengikuti magnitudo. Data BMKG diperbarui tiap 5 menit.</p>
+      <p>Panel kanan berisi status <b>Siaga/Gempa</b>, perkiraan <b>SR</b> terakhir dari sensor, intensitas MMI, nilai g, dan batang skala 1–9. Di bawahnya daftar gempa BMKG beserta jaraknya ke sensor. Klik salah satu gempa untuk terbang ke lokasinya. Tombol panah menciutkan panel.</p>
+    </div>
+    <div>
+      <h3>Atur lokasi sensor</h3>
+      <p>Tekan ikon <b>pin</b> di panel kanan, lalu klik lokasi rumah di peta. Lokasi tersimpan di server, jadi semua browser melihat titik yang sama, dan jarak ke setiap gempa BMKG langsung terhitung. Tekan Esc untuk batal.</p>
+      <h3 style="margin-top:14px">Saat gempa masuk</h3>
+      <p>Peta terbang ke sensor dan memancarkan gelombang merah, layar bergetar singkat, tepi layar berpendar, angka SR menghitung naik, dan baris baru masuk ke Riwayat. Tombol <b>Simulasi Alarm</b> memutar urutan ini dengan nilai acak, dan <b>ikut mengirim WhatsApp</b>.</p>
+    </div>
+  </div>
+
+  <h2 id="wa">WhatsApp</h2>
+  <p>Pesan dikirim lewat WAHA (port 3000) ke semua penerima di daftar "Penerima WhatsApp". Setiap event langsung dikirim, tanpa jeda tunggu. Contoh isi pesan:</p>
+  <div class="formula" style="white-space:pre; line-height:1.55">🚨 *PERINGATAN GEMPA*
+
+Terdeteksi getaran pada:
+📅 2026-11-04 19:29:21 WIB
+📍 Sensor: QuakeNotify-1
+📈 Perkiraan: 5.2 SR · MMI VI Kuat
+
+Harap waspada dan ikuti prosedur keselamatan.</div>
+  <p><b>Menautkan ulang</b> (bila status WA bukan WORKING): buka <span class="mono">http://localhost:3000/dashboard</span> di laptop client, masuk dengan akun dashboard WAHA, buka sesi <span class="mono">default</span>, tekan Start lalu tampilkan QR. Di HP: WhatsApp → Perangkat tertaut → Tautkan perangkat, lalu scan. QR hanya berlaku sekitar 1 menit.</p>
+  <p><b>Tes kirim:</b> tombol "Test Kirim WA" di dashboard mengirim pesan tes biasa (bukan peringatan gempa) ke semua penerima.</p>
+  <h2 id="pin">Pin dan perintah</h2>
+  <div class="two">
+    <div class="table-wrap"><table style="min-width:0">
+      <thead><tr><th>Fungsi</th><th>Pin NodeMCU</th></tr></thead>
+      <tbody>
+        <tr><td>Sensor ADXL335 (1 sumbu)</td><td class="num">A0</td></tr>
+        <tr><td>OLED SDA / SCL (0x3C)</td><td class="num">D2 / D1</td></tr>
+        <tr><td>Buzzer</td><td class="num">D8 (GPIO15)</td></tr>
+        <tr><td>LED gempa</td><td class="num">D4 (GPIO2)</td></tr>
+        <tr><td>Tombol bisukan</td><td class="num">FLASH (D3)</td></tr>
+      </tbody>
+    </table></div>
+    <div class="table-wrap"><table style="min-width:0">
+      <thead><tr><th>Ketik di serial</th><th>Fungsi</th></tr></thead>
+      <tbody>
+        <tr><td class="num">c</td><td>Kalibrasi ulang baseline</td></tr>
+        <tr><td class="num">+ / −</td><td>Naikkan / turunkan threshold per 2</td></tr>
+        <tr><td class="num">t</td><td>Tes gempa palsu (ikut kirim WA)</td></tr>
+        <tr><td class="num">b / m</td><td>Tes buzzer / bisukan</td></tr>
+        <tr><td class="num">r</td><td>Reset hitungan</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <h2 id="api">API server</h2>
+  <p>Server FastAPI di port 8000 laptop client. Contoh tes manual: <span class="mono">curl -X POST http://localhost:8000/api/alert -H "Content-Type: application/json" -d '{"unit":"QuakeNotify-1","peak_g":0.15}'</span></p>
+  <div class="table-wrap"><table class="api">
+    <thead><tr><th>Endpoint</th><th>Fungsi</th></tr></thead>
+    <tbody>
+      <tr><td><span class="method">POST</span><span class="mono">/api/alert</span></td><td>Dipanggil ESP. Isi: <span class="mono">unit</span>, <span class="mono">peak_g</span> (opsional, 0–16). Simpan event, hitung skala, siarkan ke web, kirim WA di latar.</td></tr>
+      <tr><td><span class="method">GET</span><span class="mono">/api/events</span></td><td>50 event terakhir, masing-masing dengan <span class="mono">scale</span> {mmi, mmi_label, sr}.</td></tr>
+      <tr><td><span class="method">GET</span><span class="mono">/api/sensors</span></td><td>Lokasi sensor untuk peta.</td></tr>
+      <tr><td><span class="method">PUT</span><span class="mono">/api/sensors/{unit}</span></td><td>Simpan lokasi sensor: <span class="mono">lat</span>, <span class="mono">lng</span>.</td></tr>
+      <tr><td><span class="method">GET</span><span class="mono">/api/recipients</span></td><td>Daftar penerima WA. <span class="mono">POST</span> menambah, <span class="mono">DELETE /api/recipients/{id}</span> menghapus.</td></tr>
+      <tr><td><span class="method">GET</span><span class="mono">/api/waha/status</span></td><td>Status sesi WhatsApp (WORKING, SCAN_QR_CODE, FAILED, …).</td></tr>
+      <tr><td><span class="method">GET</span><span class="mono">/api/groups/search?q=</span></td><td>Cari grup WA. <span class="mono">POST /api/groups/join</span> bergabung lewat link undangan.</td></tr>
+      <tr><td><span class="method">POST</span><span class="mono">/api/test</span></td><td>Kirim pesan tes WA ke semua penerima.</td></tr>
+      <tr><td><span class="method">WS</span><span class="mono">/ws</span></td><td>Siaran langsung event gempa ke dashboard.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2 id="masalah">Mengatasi masalah</h2>
+  <div class="trouble">
+    <details><summary>ESP tidak tersambung WiFi</summary>
+      <p>Lihat log serial: <span class="mono">status=1</span> berarti nama WiFi tidak terlihat, <span class="mono">4/6</span> berarti password salah. ESP8266 hanya membaca WiFi <b>2,4 GHz</b>: di iPhone nyalakan <b>Maximize Compatibility</b> dan biarkan layar Personal Hotspot terbuka saat ESP menyambung. Nama hotspot iPhone mengikuti nama HP dan baru berubah setelah hotspot dimatikan-nyalakan. Nama dan password WiFi ada di <span class="mono">firmware/src/config.h</span>, lalu upload ulang.</p></details>
+    <details><summary>Data ESP tidak sampai ke dashboard</summary>
+      <p>ESP mengirim ke alamat tetap di <span class="mono">SERVER_URL</span> (sekarang <span class="mono">172.20.10.12</span>). Kalau IP laptop client berubah, perbarui <span class="mono">config.h</span> dan upload ulang. Cek IP laptop dengan <span class="mono">ipconfig getifaddr en0</span>. Cadangan tanpa WiFi: colok ESP ke laptop dan jalankan <span class="mono">python tools/serial_bridge.py</span>.</p></details>
+    <details><summary>Dashboard "DISCONNECTED" atau laptop client tidak bisa dijangkau</summary>
+      <p>Biasanya laptop client tertidur dan WiFi-nya putus. Selama dipakai, matikan tidur saat tercolok listrik di System Settings → Battery/Energy, atau jalankan <span class="mono">caffeinate -dims</span> di Terminal.</p></details>
+    <details><summary>WhatsApp FAILED / QR tidak bisa di-scan</summary>
+      <p>Penyebab yang pernah terjadi: (1) tautan lama diputus WhatsApp karena lama tidak aktif, (2) versi WAHA terlalu lama sehingga ditolak, perbarui dengan <span class="mono">docker compose pull waha &amp;&amp; docker compose up -d waha</span>, (3) QR habis waktu (±1 menit) atau internet putus saat scan. Mulai ulang sesi lalu scan lagi.</p></details>
+    <details><summary>Buzzer berbunyi terus atau sering alarm palsu</summary>
+      <p>Lihat angka <span class="mono">delta</span> saat diam di serial. Kalau mendekati threshold, naikkan dengan <span class="mono">+</span>, atau kalibrasi ulang dengan <span class="mono">c</span> saat sensor diam. Nilai puncak 2–3 g tanpa guncangan nyata menandakan kabel A0 longgar. Tombol FLASH membisukan bunyi.</p></details>
+    <details><summary>Menjalankan di komputer baru</summary>
+      <p><span class="mono">docker compose up -d</span> di folder proyek. Pilih image WAHA sesuai komputer di <span class="mono">docker-compose.yml</span>: <span class="mono">noweb-arm</span> untuk Mac Apple Silicon, <span class="mono">noweb</span> untuk Windows/Intel. Data event ada di <span class="mono">data/</span>, sesi WhatsApp di <span class="mono">waha-data/</span>; jangan dihapus.</p></details>
+  </div>
+
+  <h2 id="batasan">Batasan</h2>
+  <div class="note">
+    <ul>
+      <li><b>SR adalah perkiraan.</b> Magnitudo sebenarnya butuh jarak ke pusat gempa, yang hanya bisa dihitung dari banyak stasiun seperti jaringan BMKG. Gempa besar yang jauh akan terbaca lebih kecil oleh alat ini.</li>
+      <li><b>Alat ini menangkap guncangan kuat saja.</b> Gangguan saat diam sudah setara MMI V, jadi yang terdeteksi mulai sekitar MMI VI (threshold 15). Gempa BMKG M3–4 yang jauhnya ratusan km tidak akan terasa oleh sensor.</li>
+      <li><b>Hanya satu sumbu.</b> ESP8266 punya satu input analog. Guncangan yang tegak lurus sumbu itu bisa terlewat. Dengan ESP32 atau modul ADS1115, sumbu X, Y, Z digabung: √(dX² + dY² + dZ²).</li>
+      <li><b>Kalibrasi angka 102,3.</b> Miringkan sensor 90°. Selisih raw antara posisi tegak dan miring adalah angka per 1 g yang sebenarnya. Isi di <span class="mono">COUNTS_PER_G</span> pada <span class="mono">firmware/src/main.cpp</span>.</li>
+    </ul>
+  </div>
+
+  <footer>Kondisi per 4 November 2026: ESP8266 di WiFi "RA", server dan WhatsApp (WAHA 2026.10.1) berjalan di laptop client. Data gempa pembanding dari BMKG (data.bmkg.go.id), peta OpenStreetMap.</footer>
+</div>
+
+<script>
+// Sama dengan server/database.py estimate_scale + firmware COUNTS_PER_G
+const COUNTS_PER_G = 102.3
+const LABEL = ['', 'I Tidak terasa', 'II Lemah', 'III Lemah', 'IV Sedang', 'V Agak kuat', 'VI Kuat', 'VII Sangat kuat', 'VIII Merusak', 'IX Hebat', 'X Ekstrem', 'XI Ekstrem', 'XII Ekstrem']
+function scale(delta) {
+  const g = delta / COUNTS_PER_G, pga = g * 980.665
+  let mmi = 3.66 * Math.log10(pga) - 1.66
+  if (mmi < 5) mmi = 2.20 * Math.log10(pga) + 1.00
+  mmi = Math.min(Math.max(mmi, 1), 12)
+  return { g, pga, mmi: Math.round(mmi * 10) / 10, label: LABEL[Math.round(mmi)], sr: Math.round((1 + 2 * mmi / 3) * 10) / 10 }
+}
+const fmt = (n, d) => n.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d })
+const $ = id => document.getElementById(id)
+const bar = $('bar')
+for (let n = 1; n <= 9; n++) { const i = document.createElement('i'); i.style.setProperty('--n', n); bar.appendChild(i) }
+function render() {
+  const d = +$('delta').value, s = scale(d)
+  $('deltaOut').textContent = d
+  $('outG').innerHTML = fmt(s.g, 3) + '<small>g</small>'
+  $('outPga').innerHTML = fmt(s.pga, 0) + '<small>cm/s²</small>'
+  $('outMmi').textContent = s.label
+  $('outSr').innerHTML = fmt(s.sr, 1) + '<small>SR</small>'
+  ;[...bar.children].forEach((el, k) => {
+    const n = k + 1
+    el.className = n <= Math.round(s.sr) ? (n <= 3 ? 'lo' : n <= 5 ? 'mid' : 'hi') : ''
+  })
+}
+$('delta').addEventListener('input', render)
+render()
+</script>
+</body>
+</html>
+
