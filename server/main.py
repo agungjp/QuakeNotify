@@ -2,14 +2,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime, timezone, timedelta
 import asyncio
 import httpx
 import os
 import time
 
-from database import init_db, add_event, get_events, get_recipients, add_recipient, delete_recipient
+from database import init_db, add_event, get_events, get_recipients, add_recipient, delete_recipient, get_sensors, set_sensor
 
 WIB = timezone(timedelta(hours=7))
 
@@ -49,47 +49,58 @@ def build_chat_id(r: dict) -> str:
 class AlertPayload(BaseModel):
     unit: str = "QuakeNotify-1"
     timestamp: int = 0
+    peak_g: float | None = Field(default=None, ge=0, le=16)  # puncak percepatan dari ESP
 
 class RecipientPayload(BaseModel):
     name: str
     chat_id: str
     type: str = "personal"  # personal | group
 
+_wa_tasks = set()  # simpan referensi task supaya tidak di-GC sebelum selesai
+
+
 @app.post("/api/alert")
 async def receive_alert(payload: AlertPayload):
     now = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
-    event = add_event(payload.unit, now)
+    event = add_event(payload.unit, now, payload.peak_g)
     await broadcast({"type": "alert", "event": event})
+    # WA dikirim di latar: ESP timeout ~5s, kalau ditunggu ESP retry -> event dobel
+    task = asyncio.create_task(send_wa_alert(payload.unit, now, event["scale"]))
+    _wa_tasks.add(task)
+    task.add_done_callback(_wa_tasks.discard)
+    return {"status": "ok", "event": event}
 
+
+async def send_wa_alert(unit: str, now: str, scale=None):
     global last_wa_sent
     now_ts = time.time()
-    if now_ts - last_wa_sent >= WA_COOLDOWN:
-        last_wa_sent = now_ts
-        recipients = get_recipients()
-        headers = {"X-Api-Key": WAHA_API_KEY}
-        text = (
-            f"🚨 *PERINGATAN GEMPA*\n\n"
-            f"Terdeteksi getaran pada:\n"
-            f"📅 {now} WIB\n"
-            f"📍 Sensor: {payload.unit}\n\n"
-            f"Harap waspada dan ikuti prosedur keselamatan."
-        )
-        async with httpx.AsyncClient() as client:
-            async def send_one(r):
-                try:
-                    await client.post(f"{WAHA_URL}/api/sendText", headers=headers, json={
-                        "session": WAHA_SESSION,
-                        "chatId": build_chat_id(r),
-                        "text": text
-                    }, timeout=10)
-                except Exception as e:
-                    print(f"[WA] Gagal kirim ke {r['chat_id']}: {e}")
-
-            await asyncio.gather(*[send_one(r) for r in recipients], return_exceptions=True)
-    else:
+    if now_ts - last_wa_sent < WA_COOLDOWN:
         print(f"[WA] Cooldown aktif, skip kirim ({int(WA_COOLDOWN - (now_ts - last_wa_sent))}s lagi)")
+        return
+    last_wa_sent = now_ts
+    recipients = get_recipients()
+    headers = {"X-Api-Key": WAHA_API_KEY}
+    text = (
+        f"🚨 *PERINGATAN GEMPA*\n\n"
+        f"Terdeteksi getaran pada:\n"
+        f"📅 {now} WIB\n"
+        f"📍 Sensor: {unit}\n"
+        + (f"📈 Perkiraan: {scale['sr']} SR · MMI {scale['mmi_label']}\n" if scale else "")
+        + "\n"
+        "Harap waspada dan ikuti prosedur keselamatan."
+    )
+    async with httpx.AsyncClient() as client:
+        async def send_one(r):
+            try:
+                await client.post(f"{WAHA_URL}/api/sendText", headers=headers, json={
+                    "session": WAHA_SESSION,
+                    "chatId": build_chat_id(r),
+                    "text": text
+                }, timeout=10)
+            except Exception as e:
+                print(f"[WA] Gagal kirim ke {r['chat_id']}: {e}")
 
-    return {"status": "ok", "event": event}
+        await asyncio.gather(*[send_one(r) for r in recipients], return_exceptions=True)
 
 @app.get("/api/events")
 def list_events():
@@ -204,6 +215,18 @@ async def test_wa():
 
         await asyncio.gather(*[send_test(r) for r in recipients], return_exceptions=True)
     return {"status": "sent", "count": len(recipients)}
+
+class SensorPayload(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+@app.get("/api/sensors")
+def list_sensors():
+    return get_sensors()
+
+@app.put("/api/sensors/{unit}")
+def update_sensor(unit: str, payload: SensorPayload):
+    return set_sensor(unit, payload.lat, payload.lng)
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
