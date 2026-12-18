@@ -228,6 +228,21 @@ def list_sensors():
 def update_sensor(unit: str, payload: SensorPayload):
     return set_sensor(unit, payload.lat, payload.lng)
 
+class ReadingPayload(BaseModel):
+    unit: str = "QuakeNotify-1"
+    x: int = Field(ge=0, le=4095)
+    y: int = Field(ge=0, le=4095)
+    z: int = Field(ge=0, le=4095)
+    delta: int = Field(default=0, ge=0)
+    base: list[int] = Field(default_factory=list, max_length=3)  # baseline x,y,z hasil kalibrasi
+    thr: int | None = None                                      # ambang alarm (hitungan)
+
+@app.post("/api/reading")
+async def receive_reading(payload: ReadingPayload):
+    # bacaan mentah sensor untuk kalibrasi di dashboard: disiarkan lewat WS, tidak disimpan
+    await broadcast({"type": "reading", **payload.model_dump(), "ts": time.time()})
+    return {"status": "ok"}
+
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     await ws.accept()
