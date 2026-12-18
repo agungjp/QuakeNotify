@@ -3,66 +3,274 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuakeNotify — Seismic Monitor</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <title>QuakeNotify Seismic Monitor</title>
+  <meta name="description" content="Dasbor pemantau gempa: sensor getar, riwayat event, gempa terkini BMKG, dan penerima peringatan WhatsApp." />
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;900&display=swap" rel="stylesheet">
   <style>
-    :root {
-      --amber: #f59e0b;
-      --amber-dim: #92400e;
-      --red: #ef4444;
-      --green: #22c55e;
-      --bg: #070a0f;
-      --surface: #0d1117;
-      --border: #1e2a38;
-      --text: #c9d5e0;
-      --muted: #3d5166;
-      --muted-text: #6b829a; /* teks sekunder: kontras >=4.5:1 di --surface */
-      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-    }
+    /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+     * paper: oklch(14% 0.012 258) · accent: oklch(77% 0.165 70) · display: Barlow Condensed · body: Barlow
+     * nav: top bar with a tab strip, tab bar under 56rem · signature: the sensor gauge (SR, MMI, Richter bar, live trace) beside the framed live map · states: loading, empty, error, full
+     * axes: dark/display-condensed/warm · posture: one screen, no page scroll · contrast: pass · v2.0.0 */
+    /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: H, the first pass read too small and too condensed with an unframed map; the second sets the UI in regular-width Barlow at 14 to 16px, frames the map as a column of its own and ranks sections by size */
+    /* Hallmark · dropped cdn.tailwindcss.com · the page uses no Tailwind class; its own CSS and tokens.css replace the reset */
+    /* Hallmark · waive 72 · the panel lists scroll and fade at the bottom as the cue, so rows past the edge are scrolled content, not clipped text · the linter measures the rows scrolled out of view */
+    /* Hallmark · waive 39b · button.quake-item holds a place line and a meta line per BMKG row · each row is one full-width hit target, not a small control */
+    @import url("./tokens.css?v=2");
+    @import url("./base.css?v=2");
 
-    * { box-sizing: border-box; }
     [x-cloak] { display: none !important; }
-
-    /* Permukaan browser ikut palet */
-    ::selection { background: rgba(245,158,11,0.35); color: #fff; }
-    input, select { caret-color: var(--amber); }
-    :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
-    .inp:focus-visible { outline: none; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .mono { font-family: var(--font-mono); }
+    .ico { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+    ::selection { background: color-mix(in oklab, var(--color-accent) 35%, transparent); color: var(--color-ink); }
+    input, select { caret-color: var(--color-accent); }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--color-rule); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--color-muted); }
     .num { font-variant-numeric: tabular-nums; }
-    .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-    .ico { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
-    /* Tata letak */
-    .header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; }
-    .grid-stats { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; margin-bottom:16px; }
-    .grid-a { display:grid; grid-template-columns: 1fr 1.6fr; gap:12px; margin-bottom:16px; }
-    .grid-b { display:grid; grid-template-columns: 1.4fr 1fr; gap:12px; }
-    .form-manual { display:grid; grid-template-columns: 88px 1fr 1fr auto; gap:6px; }
-    .stat-value { font-size:36px; font-weight:900; line-height:1; display:inline-block; }
-    @media (max-width: 720px) {
-      .grid-a, .grid-b { grid-template-columns: 1fr; }
-      .grid-stats { gap: 8px; }
-      .stat-value { font-size: 28px; }
-      .form-manual { grid-template-columns: 1fr 1fr; }
-    }
+    /* ── Rangka satu layar: bar atas + panggung tiga kolom + tab bar (mobile) ── */
+    .shell { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: clip; }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap;
+      padding: var(--space-sm) var(--space-lg); background: var(--color-paper); border-bottom: var(--rule-hair) solid var(--color-rule); position: relative; z-index: var(--z-sticky); }
+    .brandline { display: flex; align-items: baseline; gap: var(--space-md); min-width: 0; }
+    .brand { font-family: var(--font-display); font-size: 2rem; font-weight: 900; line-height: 1; color: var(--color-ink); max-width: none; }
+    .brand span { color: var(--color-accent); }
+    .tagline { font-size: var(--text-md); color: var(--color-muted); }
+    .bar-end { display: flex; align-items: center; gap: var(--space-lg); }
+    .sys { text-align: right; }
+    .sys-state { font-size: var(--text-md); font-weight: 600; color: var(--color-success); }
+    .sys-state[data-tone="bad"] { color: var(--color-error-ink); }
+    .sys-clock { font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-3xs); }
 
-    /* ── Momen gempa ─────────────────────────────────────────── */
-    /* Pendaran tepi menggantikan kedipan layar penuh (lebih aman untuk mata) */
-    .quake-vignette {
-      position: fixed; inset: 0; pointer-events: none; z-index: 998; opacity: 0;
-      background: radial-gradient(ellipse at center, transparent 50%, rgba(239,68,68,0.38) 100%);
+    /* Panggung: kolom sensor | peta berbingkai | panel data. Peta bergeser paling jauh, kolom sedikit. */
+    .stage { position: relative; min-height: 0; overflow: clip; isolation: isolate; background: var(--color-paper); display: grid; gap: var(--space-sm); padding: var(--space-sm);
+      grid-template-columns: clamp(320px, 24vw, 400px) minmax(0, 1fr) clamp(360px, 27vw, 460px); grid-template-rows: minmax(0, 1fr); }
+    .map-frame { grid-column: 2; position: relative; min-height: 0; overflow: hidden; isolation: isolate; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-2); }
+    .map-layer { position: absolute; inset: calc(-1 * var(--space-md)); z-index: 0;
+      transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -10px), 0); will-change: transform;
+      background-color: var(--color-paper-2);
+      background-image: linear-gradient(color-mix(in oklab, var(--color-rule) 60%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, var(--color-rule) 60%, transparent) 1px, transparent 1px);
+      background-size: 32px 32px; }
+    #map { position: absolute; inset: 0; background: transparent; }
+    #map.placing { cursor: crosshair; }
+    #map.placing .leaflet-interactive { pointer-events: none; }  /* klik tembus ke peta saat menaruh sensor */
+    /* ubin OSM digelapkan agar peta menyatu dengan panel; hanya lapisan ubin yang diubah */
+    .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(1) saturate(0.6); }
+    .leaflet-left { margin-left: var(--space-md); }
+    .leaflet-bottom { margin-bottom: var(--space-md); }
+
+    .col-sensor { grid-column: 1; display: flex; flex-direction: column; gap: var(--space-sm); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+      transform: translate3d(calc(var(--px, 0) * 3px), calc(var(--py, 0) * 2px), 0); }
+    .col-sensor::-webkit-scrollbar { display: none; }
+    .panel { grid-column: 3; display: flex; flex-direction: column; min-height: 0; align-self: stretch;
+      transform: translate3d(calc(var(--px, 0) * 3px), calc(var(--py, 0) * 2px), 0); }
+    .panel.collapsed { align-self: start; }
+
+    .card { background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); color: var(--color-ink-2); min-width: 0; }
+    .title { font-size: var(--text-md); font-weight: 600; color: var(--color-ink); }
+    .label { font-size: var(--text-sm); font-weight: 500; color: var(--color-muted); }
+    .meta { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-muted); }
+    .num { font-variant-numeric: tabular-nums; }
+
+    /* Kontrol */
+    .btn, .icon-btn, .tab { position: relative; cursor: pointer; font-family: var(--font-body); font-weight: 600; border: var(--rule-hair) solid transparent; border-radius: 3px; background: none; color: var(--color-ink-2);
+      transition: background-color var(--dur-micro), border-color var(--dur-micro), color var(--dur-micro), transform var(--dur-micro) var(--ease-out); }
+    .btn::before, .icon-btn::before, .tab::before { content: ''; position: absolute; inset: -4px; }  /* area sentuh 44px */
+    .btn { white-space: nowrap; min-height: 40px; padding: 0 var(--space-md); font-size: var(--text-md); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); }
+    .btn:active:not(:disabled), .icon-btn:active { transform: scale(0.97); }
+    .btn:disabled { cursor: progress; background: var(--color-paper-3); color: var(--color-muted); border-color: var(--color-rule); }
+    .btn-amber { background: var(--color-accent); color: var(--color-accent-ink); border-color: var(--color-accent); }
+    .btn-amber:hover:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 85%, var(--color-ink)); }
+    .btn-ghost { color: var(--color-ink-2); border-color: var(--color-muted); }
+    .btn-ghost:hover:not(:disabled), .btn-ghost[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }
+    .btn-danger { color: var(--color-error-ink); border-color: color-mix(in oklab, var(--color-error) 55%, transparent); }
+    .btn-danger:hover:not(:disabled) { background: color-mix(in oklab, var(--color-error) 14%, transparent); }
+    .icon-btn { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; color: var(--color-muted); border-color: var(--color-rule); }
+    .icon-btn:hover, .icon-btn[aria-pressed="true"] { color: var(--color-accent); border-color: var(--color-accent); }
+    .icon-btn.danger:hover { color: var(--color-error-ink); border-color: var(--color-error); }
+    .doc-link { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 40px; padding: 0 var(--space-md); border: var(--rule-hair) solid var(--color-muted); border-radius: 3px;
+      color: var(--color-ink-2); text-decoration: none; font-weight: 600; font-size: var(--text-md); transition: color var(--dur-micro), border-color var(--dur-micro); }
+    .doc-link:hover { color: var(--color-accent); border-color: var(--color-accent); }
+    .inp { width: 100%; min-height: 40px; background: var(--color-paper-3); border: var(--rule-hair) solid var(--color-muted); border-radius: 3px; padding: 0 var(--space-sm);
+      color: var(--color-ink); font-family: var(--font-body); font-size: var(--text-md); transition: border-color var(--dur-micro); }
+    .inp:hover { border-color: var(--color-ink-2); }
+    .inp:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; border-color: var(--color-accent); }
+    .inp::placeholder { color: var(--color-muted); }
+    select.inp option { background: var(--color-paper-2); }
+
+    /* Sensor: status, skala SR, batang Richter, jejak seismograf */
+    .sensor-head { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); }
+    .sensor-head h2 { flex: 1; min-width: 0; font-family: var(--font-body); font-size: var(--text-lg); font-weight: 600; color: var(--color-ink); max-width: none; }
+    .state { font-size: var(--text-sm); font-weight: 700; padding: var(--space-3xs) var(--space-sm); border-radius: var(--radius-pill); color: var(--color-success);
+      border: var(--rule-hair) solid color-mix(in oklab, var(--color-success) 45%, transparent); background: color-mix(in oklab, var(--color-success) 10%, transparent);
+      transition: color var(--dur-short), border-color var(--dur-short), background-color var(--dur-short); }
+    .state.alarm { color: var(--color-error-ink); border-color: color-mix(in oklab, var(--color-error) 70%, transparent); background: color-mix(in oklab, var(--color-error) 18%, transparent); }
+    .sensor.quaking { border-color: color-mix(in oklab, var(--color-error) 75%, transparent); animation: panel-alarm 1.1s var(--ease-out) 3; }
+    @keyframes panel-alarm {
+      0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-error) 55%, transparent); }
+      100% { box-shadow: 0 0 0 14px color-mix(in oklab, var(--color-error) 0%, transparent); }
     }
+    .hint { padding: var(--space-xs) var(--space-md); font-size: var(--text-sm); color: var(--color-accent); border-bottom: var(--rule-hair) solid var(--color-rule); background: color-mix(in oklab, var(--color-accent) 7%, transparent); }
+    .hint.quiet { color: var(--color-muted); background: none; }
+    .local { padding: var(--space-md); }
+    .local-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: var(--space-md); }
+    .sr-value { font-family: var(--font-display); font-size: 5rem; font-weight: 900; line-height: 0.85; color: var(--color-ink); transition: color var(--dur-long); }
+    .sr-value small { font-family: var(--font-body); font-size: var(--text-md); font-weight: 600; margin-left: var(--space-xs); color: var(--color-muted); }
+    .sensor.quaking .sr-value { color: var(--color-error-ink); }
+    .local-side { text-align: right; min-width: 0; }
+    .mmi { font-size: var(--text-lg); font-weight: 700; color: var(--color-ink); }
+    .local-note { font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-2xs); }
+    .richter { display: grid; grid-template-columns: repeat(9, 1fr); gap: var(--space-2xs); height: 28px; margin-top: var(--space-md); align-items: end; }
+    .richter span { display: block; height: calc(30% + var(--i) * 7.5%); border-radius: 1px; background: var(--color-rule); transform-origin: bottom; transform: scaleY(0.4); opacity: 0.6;
+      transition: transform 320ms var(--ease-out), opacity 320ms, background-color 320ms; transition-delay: calc(var(--i) * 55ms); }
+    .richter span.on { transform: none; opacity: 1; }
+    .richter span.on.lo { background: var(--color-success); }
+    .richter span.on.mid { background: var(--color-accent); }
+    .richter span.on.hi { background: var(--color-error); }
+    .richter-axis { display: grid; grid-template-columns: repeat(9, 1fr); gap: var(--space-2xs); font-size: var(--text-xs); color: var(--color-muted); margin-top: var(--space-2xs); text-align: center; }
+    .richter-axis span:nth-child(1) { grid-column: 1; } .richter-axis span:nth-child(2) { grid-column: 3; }
+    .richter-axis span:nth-child(3) { grid-column: 5; } .richter-axis span:nth-child(4) { grid-column: 7; }
+    .richter-axis span:nth-child(5) { grid-column: 9; }
+
+    /* Seismograf: panel di dasar peta, empat lajur (X, Y, Z, delta) dengan sumbu waktu */
+    .map-frame { --dock-h: clamp(250px, 33vh, 320px); }
+    .seis-dock { position: absolute; z-index: 3; left: var(--space-md); right: var(--space-md); bottom: var(--space-md); height: var(--dock-h); display: flex; flex-direction: column;
+      border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: color-mix(in oklab, var(--color-paper) 92%, transparent); backdrop-filter: blur(6px); overflow: hidden; }
+    .seis-head { display: flex; align-items: baseline; gap: var(--space-md); padding: var(--space-xs) var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); font-size: var(--text-sm); color: var(--color-muted); }
+    .seis-head .title { color: var(--color-ink); font-weight: 600; }
+    .seis-state { margin-left: auto; }
+    .seis-state.live { color: var(--color-success); }
+    #seismo { display: block; width: 100%; flex: 1; min-height: 0; }
+    .map-frame .leaflet-bottom { bottom: calc(var(--dock-h) + var(--space-lg)); }
+
+    /* Kalibrasi: nilai mentah X/Y/Z dari sensor */
+    .calib { padding: var(--space-sm) var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
+    .calib-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); margin-bottom: var(--space-2xs); }
+    .calib-head b { color: var(--color-ink); font-weight: 600; }
+    .calib-head .live { color: var(--color-success); }
+    .calib-row { display: grid; grid-template-columns: 1.4rem 4ch minmax(0, 1fr) 5ch; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); padding: var(--space-3xs) 0; }
+    .calib-row .ax { color: var(--color-muted); font-weight: 700; }
+    .calib-row .val { font-family: var(--font-mono); font-size: var(--text-md); color: var(--color-ink); text-align: right; }
+    .calib-row .dv { font-family: var(--font-mono); text-align: right; color: var(--color-muted); }
+    .calib-bar { position: relative; height: 6px; border-radius: 3px; background: var(--color-rule); }
+    .calib-bar i { position: absolute; top: 0; bottom: 0; left: 50%; width: var(--w, 0%); border-radius: 3px; background: var(--color-accent); transform: translateX(var(--sx, 0)); }
+    .calib-bar::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--color-muted); }
+    .calib-row.big .dv { color: var(--color-error-ink); }
+    .calib-foot { display: flex; justify-content: space-between; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-2xs); }
+    .calib-foot b { font-family: var(--font-mono); font-weight: 400; color: var(--color-ink); }
+    .calib-foot span { white-space: nowrap; }
+    @media (max-height: 1000px) and (min-width: 901px) {
+      .richter-axis { display: none; }
+      .richter { margin-top: var(--space-sm); }
+      .calib-row { padding: 0; }
+    }
+    .calib-foot b.over { color: var(--color-error-ink); }
+
+    /* Event: terakhir terdeteksi + tiga angka */
+    .last { padding: var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); }
+    .last-top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-xs); }
+    .last-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); margin-top: var(--space-xs); }
+    .last-time { display: inline-block; font-family: var(--font-mono); font-size: 2.25rem; line-height: 1; color: var(--color-accent); font-variant-numeric: tabular-nums; }
+    .last-date { font-family: var(--font-mono); font-size: var(--text-md); color: var(--color-muted); }
+    .last-unit { font-size: var(--text-sm); color: var(--color-muted); }
+    .last-unit .mono { color: var(--color-ink-2); }
+    .empty { padding: var(--space-md); color: var(--color-muted); font-size: var(--text-md); }
+    .figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stat-box { position: relative; overflow: hidden; padding: var(--space-md); }
+    .stat-box + .stat-box { border-left: var(--rule-hair) solid var(--color-rule); }
+    .stat-box::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; transform-origin: top; }
+    .stat-box.amber::before { background: var(--color-accent); }
+    .stat-box.red::before { background: var(--color-error); }
+    .stat-box.green::before { background: var(--color-success); }
+    .stat-box.hit::before { animation: bar-hit 1.6s var(--ease-out); }
+    @keyframes bar-hit { 0% { transform: scaleY(30); opacity: 0.18; } 100% { transform: none; opacity: 1; } }
+    .stat-value { display: inline-block; font-family: var(--font-display); font-size: 2.75rem; font-weight: 900; line-height: 1; margin-top: var(--space-2xs); font-variant-numeric: tabular-nums; }
+    .stat-note { font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-2xs); text-wrap: balance; }
+
+    /* Kontrol sistem, menempel di dasar kolom */
+    .ctl { padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); margin-top: auto; }
+    .wa { background: var(--color-paper-3); border: var(--rule-hair) solid var(--color-rule); border-radius: 3px; padding: var(--space-xs) var(--space-sm); display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-sm); align-items: baseline; }
+    .wa .meta { grid-column: 1 / -1; font-size: var(--text-sm); font-family: var(--font-body); }
+    .wa-state { font-family: var(--font-mono); font-size: var(--text-md); color: var(--color-error-ink); }
+    .wa-state[data-tone="ok"] { color: var(--color-success); }
+    .wa-state[data-tone="warn"] { color: var(--color-accent); }
+    .ctl-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xs); }
+    @media (max-width: 1500px) { .ctl-btns .btn { padding: 0 var(--space-xs); font-size: var(--text-sm); gap: var(--space-2xs); } }
+    .unit-info { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); font-size: var(--text-sm); color: var(--color-muted); line-height: 1.5; }
+
+    /* Panel kanan: tab Gempa BMKG / Riwayat / Penerima */
+    .panel-head { display: flex; align-items: center; gap: var(--space-xs); padding: 0 var(--space-xs); border-bottom: var(--rule-hair) solid var(--color-rule); }
+    .panel.collapsed .panel-head { border-bottom: 0; }
+    .tabs { display: flex; gap: var(--space-2xs); flex: 1; min-width: 0; }
+    .tab { flex: 1; white-space: nowrap; padding: 0; min-height: 48px; font-size: var(--text-md); color: var(--color-muted); border-radius: 0; border-bottom: 2px solid transparent; }
+    .tab:hover { color: var(--color-ink); }
+    .tab[aria-selected="true"] { color: var(--color-ink); border-bottom-color: var(--color-accent); }
+    .panel-title { display: none; flex: 1; font-size: var(--text-md); font-weight: 600; color: var(--color-ink); padding-left: var(--space-xs); }
+    .panel.collapsed .panel-title { display: block; }
+    .panel-toggle svg { transition: transform var(--dur-long) var(--ease-out); }
+    .panel.collapsed .panel-toggle svg { transform: rotate(180deg); }
+    .panel-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+    .pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+    .pane-top { display: flex; justify-content: space-between; align-items: center; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); }
+    .scroll { overflow-y: auto; min-height: 0; flex: 1; overscroll-behavior: contain; padding-bottom: var(--space-md);
+      -webkit-mask-image: linear-gradient(to bottom, var(--color-ink) calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, var(--color-ink) calc(100% - 24px), transparent); }  /* ujung bawah memudar: penanda bisa digulir */
+
+    .quake-item { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--space-md); align-items: center; width: 100%; text-align: left; min-height: 60px;
+      padding: var(--space-xs) var(--space-md); background: none; border: 0; border-bottom: var(--rule-hair) solid color-mix(in oklab, var(--color-rule) 70%, transparent); color: var(--color-ink-2); cursor: pointer; transition: background-color var(--dur-micro); }
+    .quake-item:hover { background: color-mix(in oklab, var(--color-ink) 4%, transparent); }
+    .mag { font-family: var(--font-mono); font-size: var(--text-lg); line-height: 1; padding: var(--space-sm) 0; text-align: center; border-radius: 3px;
+      border: var(--rule-hair) solid var(--color-rule); color: var(--color-ink-2); font-variant-numeric: tabular-nums; }
+    .mag.mid { border-color: color-mix(in oklab, var(--color-accent) 60%, transparent); color: var(--color-accent); background: color-mix(in oklab, var(--color-accent) 10%, transparent); }
+    .mag.hi { border-color: var(--color-error); color: var(--color-ink); background: color-mix(in oklab, var(--color-error) 70%, var(--color-paper)); }
+    .quake-where { display: block; font-size: var(--text-md); font-weight: 600; color: var(--color-ink); line-height: 1.25; text-wrap: balance; }
+    .quake-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-3xs); }
+    .quake-meta .fresh { color: var(--color-error-ink); }
+
+    .event-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); min-height: 48px; padding: var(--space-xs) var(--space-md);
+      border-bottom: var(--rule-hair) solid color-mix(in oklab, var(--color-rule) 70%, transparent); transition: background-color var(--dur-micro); }
+    .event-row:hover { background: color-mix(in oklab, var(--color-ink) 3%, transparent); }
+    .event-row:last-child { border-bottom: 0; }
+    .event-row.new-alert { animation: row-in 480ms var(--ease-out) both, highlight 1.8s ease-out; }
+    @keyframes row-in { from { clip-path: inset(0 0 100% 0); transform: translateY(-8px); } to { clip-path: inset(0 0 0 0); transform: none; } }
+    @keyframes highlight { 0% { background: color-mix(in oklab, var(--color-error) 22%, transparent); } 100% { background: transparent; } }
+    .ev-time { font-family: var(--font-mono); font-size: var(--text-md); color: var(--color-ink-2); font-variant-numeric: tabular-nums; }
+    .ev-time.latest { color: var(--color-accent); }
+    .ev-side { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; font-size: var(--text-sm); color: var(--color-muted); }
+    .sr-badge { font-size: var(--text-sm); font-weight: 600; padding: 1px var(--space-xs); border-radius: 2px; color: var(--color-accent); border: var(--rule-hair) solid color-mix(in oklab, var(--color-accent) 40%, transparent); font-variant-numeric: tabular-nums; }
+    .badge { font-size: var(--text-sm); font-weight: 600; padding: 1px var(--space-xs); border-radius: 2px; flex-shrink: 0; }
+    .badge-group { background: color-mix(in oklab, var(--color-ink-2) 12%, transparent); color: var(--color-ink); border: var(--rule-hair) solid var(--color-muted); }
+    .badge-personal { color: var(--color-muted); border: var(--rule-hair) solid var(--color-rule); }
+    .rcpt { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+    .rcpt-name { font-size: var(--text-md); font-weight: 600; color: var(--color-ink); white-space: nowrap; }
+    .rcpt-id { font-size: var(--text-sm); color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .add { padding: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
+    .modes { display: flex; gap: var(--space-xs); margin-bottom: var(--space-sm); }
+    .modes .btn { flex: 1; padding: 0 var(--space-xs); font-size: var(--text-sm); }
+    .form-manual { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-xs); }
+    .row { display: flex; gap: var(--space-xs); }
+    .group-hit { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border-radius: 3px; background: var(--color-paper-3); margin-bottom: var(--space-2xs); }
+    .group-hit strong { color: var(--color-ink); font-size: var(--text-md); }
+    .form-error { margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--color-error-ink); }
+    .fade-panel { animation: fade-panel 180ms var(--ease-out) both; }
+    @keyframes fade-panel { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    .spin { animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Tab bar bawah (mobile) */
+    .tabbar { display: none; }
+
+    /* Momen gempa */
+    .quake-vignette { position: fixed; inset: 0; pointer-events: none; z-index: var(--z-toast); opacity: 0;
+      background: radial-gradient(ellipse at center, transparent 50%, color-mix(in oklab, var(--color-error) 38%, transparent) 100%); }
     .quake-vignette.play { animation: vignette 2.8s var(--ease-out) both; }
-    @keyframes vignette {
-      0% { opacity: 0; } 8% { opacity: 1; } 35% { opacity: 0.45; }
-      50% { opacity: 0.8; } 100% { opacity: 0; }
-    }
-    /* Getar fisik singkat, teredam */
+    @keyframes vignette { 0% { opacity: 0; } 8% { opacity: 1; } 35% { opacity: 0.45; } 50% { opacity: 0.8; } 100% { opacity: 0; } }
     .quake-shake { animation: shake 720ms cubic-bezier(.36,.07,.19,.97) both; }
     @keyframes shake {
       10% { transform: translate3d(-6px, 1px, 0); } 20% { transform: translate3d(6px, -1px, 0); }
@@ -70,769 +278,458 @@
       55% { transform: translate3d(-3px, 0, 0); }   70% { transform: translate3d(2px, 0, 0); }
       85% { transform: translate3d(-1px, 0, 0); }   100% { transform: none; }
     }
-    /* Jam event terakhir: tersibak dari kiri sambil menajam */
     .reveal { animation: reveal 650ms var(--ease-out) both; }
-    @keyframes reveal {
-      from { clip-path: inset(0 100% 0 0); filter: blur(6px); }
-      to   { clip-path: inset(0 0 0 0);    filter: blur(0); }
-    }
-    /* Angka statistik bergulir naik */
+    @keyframes reveal { from { clip-path: inset(0 100% 0 0); filter: blur(6px); } to { clip-path: inset(0 0 0 0); filter: blur(0); } }
     .tick { animation: tick 380ms var(--ease-out) both; }
-    @keyframes tick {
-      from { transform: translateY(45%); opacity: 0; filter: blur(3px); }
-      to   { transform: none; opacity: 1; filter: blur(0); }
-    }
-    .stat-box.hit::before { animation: bar-hit 1.6s var(--ease-out); }
-    @keyframes bar-hit { 0% { height: 100%; opacity: 0.18; } 100% { height: 2px; opacity: 1; } }
-
-    .fade-panel { animation: fade-panel 180ms var(--ease-out) both; }
-    @keyframes fade-panel { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-
-    .spin { animation: spin 0.8s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    /* ── Peta ─────────────────────────────────────────────────── */
-    /* Hero: peta penuh lebar; judul & panel gempa melayang di atasnya */
-    .hero { position: relative; height: clamp(460px, 68vh, 760px); border-bottom: 1px solid var(--border); overflow: hidden; background: #05080c; }
-    #map { position: absolute; inset: 0; z-index: 0; background: #0b1016; }
-    .hero-scrim { position: absolute; inset: 0 0 auto 0; height: 160px; z-index: 1; pointer-events: none;
-      background: linear-gradient(to bottom, rgba(7,10,15,0.97) 0%, rgba(7,10,15,0.9) 45%, rgba(7,10,15,0) 100%); }
-    /* overlay selebar layar: judul menempel kiri, panel menempel kanan (tidak menggantung di layar lebar) */
-    .hero-inner { position: absolute; inset: 0; z-index: 2; padding: 20px 24px; pointer-events: none; }
-    .hero-head { border-bottom: 0; margin: 0; padding: 0; }
-    .doc-link { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 3px;
-      border: 1px solid var(--border); background: rgba(13,17,23,0.85); color: var(--text); text-decoration: none;
-      font-weight: 600; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; transition: color 150ms, border-color 150ms; }
-    .doc-link:hover { color: var(--amber); border-color: var(--amber); }
-    .hero-panel { position: absolute; top: 92px; right: 24px; width: min(360px, 40%); max-height: min(calc(100% - 108px), 400px); pointer-events: auto;
-      display: flex; flex-direction: column; background: rgba(13,17,23,0.95); border: 1px solid var(--border); border-radius: 4px;
-      box-shadow: 0 14px 40px rgba(0,0,0,0.5); transition: width 300ms var(--ease-out); }
-    .hero-panel { max-height: min(calc(100% - 108px), 520px); transition: border-color 300ms, box-shadow 300ms; }
-    .hero-panel.collapsed { width: auto; }
-    .hero-panel.quaking { border-color: rgba(239,68,68,0.7); animation: panel-alarm 1.1s var(--ease-out) 3; }
-    @keyframes panel-alarm {
-      0% { box-shadow: 0 14px 40px rgba(0,0,0,0.5), 0 0 0 0 rgba(239,68,68,0.55); }
-      100% { box-shadow: 0 14px 40px rgba(0,0,0,0.5), 0 0 0 14px rgba(239,68,68,0); }
-    }
-    .panel-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-    .panel-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-    .hero-panel .quake-list { flex: 1; min-height: 0; }
-    .icon-btn { display: inline-flex; padding: 5px; border-radius: 3px; background: transparent; border: 1px solid var(--border);
-      color: var(--muted-text); cursor: pointer; transition: color 150ms, border-color 150ms, transform 100ms var(--ease-out); }
-    .icon-btn:hover, .icon-btn[aria-pressed="true"] { color: var(--amber); border-color: var(--amber); }
-    .icon-btn:active { transform: scale(0.94); }
-    .panel-toggle svg { transition: transform 300ms var(--ease-out); }
-    .hero-panel.collapsed .panel-toggle svg { transform: rotate(180deg); }
-    .placing-hint { padding: 8px 12px; font-size: 12px; color: var(--amber); border-bottom: 1px solid var(--border); background: rgba(245,158,11,0.06); }
-
-    .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 700;
-      letter-spacing: 0.14em; text-transform: uppercase; color: var(--green); border: 1px solid rgba(34,197,94,0.35); background: rgba(34,197,94,0.08);
-      transition: color 200ms, border-color 200ms, background-color 200ms; }
-    .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-    .status-pill.alarm { color: #fca5a5; border-color: rgba(239,68,68,0.6); background: rgba(239,68,68,0.15); }
-    .status-pill.alarm .pill-dot { animation: blink 0.5s steps(2, jump-none) infinite; }
-
-    .local { padding: 14px 14px 12px; border-bottom: 1px solid var(--border); }
-    .local-row { display: grid; grid-template-columns: auto 1fr; align-items: end; gap: 12px; }
-    .sr-value { font-size: 44px; font-weight: 900; line-height: 0.9; color: var(--amber); transition: color 300ms; }
-    .sr-value small { font-size: 14px; font-weight: 700; margin-left: 4px; letter-spacing: 0.08em; color: var(--muted-text); }
-    .hero-panel.quaking .sr-value { color: #f87171; }
-    .local-side { text-align: right; min-width: 0; }
-    .mmi { font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; }
-    .local-meta { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--muted-text); margin-top: 4px; }
-    /* Batang skala Richter 1–9: segmen terisi berurutan saat nilai berubah */
-    .richter { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; height: 22px; margin-top: 12px; align-items: end; }
-    .richter span { display: block; height: calc(30% + var(--i) * 7.5%); border-radius: 1px; background: var(--border);
-      transform-origin: bottom; transform: scaleY(0.4); opacity: 0.6;
-      transition: transform 320ms var(--ease-out), opacity 320ms, background-color 320ms; transition-delay: calc(var(--i) * 55ms); }
-    .richter span.on { transform: none; opacity: 1; }
-    .richter span.on.lo { background: var(--green); }
-    .richter span.on.mid { background: var(--amber); }
-    .richter span.on.hi { background: var(--red); }
-    /* sumbu memakai grid 9 kolom yang sama dengan batang → angka tepat di bawah segmennya */
-    .richter-axis { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; font-size: 9px; color: var(--muted-text); margin-top: 4px; text-align: center; }
-    .richter-axis span:nth-child(1) { grid-column: 1; } .richter-axis span:nth-child(2) { grid-column: 3; }
-    .richter-axis span:nth-child(3) { grid-column: 5; } .richter-axis span:nth-child(4) { grid-column: 7; }
-    .richter-axis span:nth-child(5) { grid-column: 9; }
-    /* daftar bisa digulir: ujung bawah memudar sebagai penanda */
-    .hero-panel .quake-list { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
-      mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); padding-bottom: 20px; }
-    .list-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 8px; border-bottom: 1px solid var(--border); }
-    .sr-badge { font-family: 'Share Tech Mono', monospace; font-size: 10px; padding: 1px 6px; border-radius: 2px; color: var(--amber); border: 1px solid rgba(245,158,11,0.35); }
-    #map.placing { cursor: crosshair; }
-    #map.placing .leaflet-interactive { pointer-events: none; }  /* klik tembus ke peta saat menaruh sensor */
-    .quake-list { overflow-y: auto; }
-    .quake-item { display:grid; grid-template-columns: 40px 1fr; gap: 10px; align-items:start; width:100%; text-align:left;
-      padding: 9px 14px; background: transparent; border: 0; border-bottom: 1px solid rgba(30,42,56,0.6); color: var(--text);
-      cursor: pointer; transition: background-color 150ms; font: inherit; }
-    .quake-item:hover { background: rgba(255,255,255,0.025); }
-    .mag { font-family:'Share Tech Mono', monospace; font-size: 15px; line-height: 1; padding: 5px 0; text-align:center;
-      border-radius: 3px; border: 1px solid rgba(245,158,11,0.35); color: var(--amber); font-variant-numeric: tabular-nums; }
-    .mag.recent { border-color: rgba(239,68,68,0.45); color: #fca5a5; background: rgba(239,68,68,0.08); }
-    .quake-where { font-size: 13px; color: #fff; line-height: 1.25; }
-    .quake-meta { font-family:'Share Tech Mono', monospace; font-size: 10px; color: var(--muted-text); margin-top: 3px; }
-    .btn-sm { font-size: 11px; padding: 4px 10px; }
-    @media (max-width: 720px) {
-      .hero { height: auto; overflow: visible; }
-      #map { position: relative; height: 56vh; min-height: 340px; }
-      .hero-scrim { height: 120px; }
-      .hero-inner { position: static; padding: 0; max-width: none; }
-      .hero-head { position: absolute; top: 0; left: 0; right: 0; padding: 16px; z-index: 2; }
-      .hero-panel { position: static; width: auto; border-radius: 0; border-width: 1px 0 0; box-shadow: none; }
-      .hero-panel .quake-list { max-height: 260px; }
-    }
+    @keyframes tick { from { transform: translateY(45%); opacity: 0; filter: blur(3px); } to { transform: none; opacity: 1; filter: blur(0); } }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
     /* Leaflet ikut palet */
-    .leaflet-container { font-family: 'Barlow Condensed', sans-serif; }
-    .leaflet-bar a, .leaflet-bar a:hover { background: var(--surface); color: var(--text); border-color: var(--border); }
-    .leaflet-bar { border: 1px solid var(--border) !important; box-shadow: 0 4px 16px rgba(0,0,0,0.4) !important; }
-    .leaflet-control-attribution { background: rgba(7,10,15,0.75) !important; color: var(--muted-text) !important; font-size: 9px; }
-    .leaflet-control-attribution a { color: var(--muted-text) !important; }
-    .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #111822; color: var(--text); border: 1px solid var(--border);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.55); border-radius: 4px; }
-    .leaflet-popup-content { margin: 12px 14px; font-size: 13px; line-height: 1.4; }
-    .leaflet-container a.leaflet-popup-close-button { color: var(--muted-text); }
-    .pop-mag { font-family:'Share Tech Mono', monospace; font-size: 20px; color: var(--amber); }
-    .pop-meta { font-family:'Share Tech Mono', monospace; font-size: 11px; color: var(--muted-text); margin-top: 4px; }
+    .leaflet-container { font-family: var(--font-body); background: transparent; }
+    .leaflet-bar a, .leaflet-bar a:hover { background: var(--color-paper-2); color: var(--color-ink-2); border-color: var(--color-rule); }
+    .leaflet-bar { border: var(--rule-hair) solid var(--color-rule) !important; box-shadow: none !important; }
+    .leaflet-control-attribution { background: color-mix(in oklab, var(--color-paper) 80%, transparent) !important; color: var(--color-muted) !important; font-size: var(--text-xs) !important; }
+    .leaflet-control-attribution a { color: var(--color-muted) !important; }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--color-paper-3); color: var(--color-ink-2); border: var(--rule-hair) solid var(--color-rule); box-shadow: none; border-radius: var(--radius-card); }
+    .leaflet-popup-content { margin: var(--space-sm) var(--space-md); font-size: var(--text-md); line-height: 1.4; }
+    .leaflet-container a.leaflet-popup-close-button { color: var(--color-muted); }
+    .pop-mag { font-family: var(--font-mono); font-size: var(--text-xl); color: var(--color-accent); }
+    .pop-where { color: var(--color-ink); font-weight: 600; }
+    .pop-meta { font-size: var(--text-sm); color: var(--color-muted); margin-top: var(--space-2xs); }
+    .leaflet-tooltip.sensor-tip { background: var(--color-paper-2); color: var(--color-ink); border: var(--rule-hair) solid var(--color-accent); box-shadow: none; font-weight: 600; font-size: var(--text-sm); padding: var(--space-3xs) var(--space-xs); }
+    .leaflet-tooltip-right.sensor-tip::before { border-right-color: var(--color-accent); }
 
-    /* Titik sensor: berdenyut tenang; saat alarm memancarkan cincin merah */
-    .sensor-pin { position: relative; display: block; width: 18px; height: 18px; }
+    /* Titik sensor di peta: lebih besar, berdenyut tenang; saat alarm memancarkan cincin merah */
+    .sensor-pin { position: relative; display: block; width: 24px; height: 24px; }
     .sensor-pin i, .sensor-pin b { display: block; }
-    .sensor-pin i { position:absolute; inset: 4px; border-radius: 50%; background: var(--amber);
-      border: 2px solid #070a0f; box-shadow: 0 2px 6px rgba(0,0,0,0.6); }
-    .sensor-pin b { position:absolute; inset: 0; border-radius: 50%; border: 2px solid var(--red); opacity: 0; }
-    /* denyut pelan saat tenang: satu-satunya alat mudah ditemukan */
-    .sensor-pin::after { content: ''; position: absolute; inset: 2px; border-radius: 50%; border: 2px solid var(--amber); animation: idle-ring 2.6s ease-out infinite; }
+    .sensor-pin i { position: absolute; inset: 6px; border-radius: 50%; background: var(--color-accent); border: 2px solid var(--color-paper); }
+    .sensor-pin b { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--color-error); opacity: 0; }
+    .sensor-pin::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 2px solid var(--color-accent); animation: idle-ring 2.6s ease-out infinite; }
     @keyframes idle-ring { from { transform: scale(0.8); opacity: 0.7; } to { transform: scale(2.4); opacity: 0; } }
     .sensor-pin.alarm::after { animation: none; opacity: 0; }
-    .sensor-pin.alarm i { background: var(--red); transition: background-color 200ms; }
+    .sensor-pin.alarm i { background: var(--color-error); transition: background-color var(--dur-short); }
     .sensor-pin.alarm b { animation: ring 1.3s var(--ease-out) 2; }
     .sensor-pin.alarm b:nth-of-type(2) { animation-delay: 0.32s; }
     .sensor-pin.alarm b:nth-of-type(3) { animation-delay: 0.64s; }
     @keyframes ring { from { transform: scale(0.6); opacity: 0.9; } to { transform: scale(4.2); opacity: 0; } }
 
+    /* Toast */
+    .toast { position: fixed; bottom: var(--space-lg); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-sm); max-width: calc(100% - 2 * var(--space-md));
+      background: var(--color-paper-3); border: var(--rule-hair) solid var(--color-success); color: var(--color-ink-2); padding: var(--space-xs) var(--space-md);
+      border-radius: var(--radius-card); font-size: var(--text-md); z-index: var(--z-toast); }
+    .toast[data-kind="warn"] { border-color: var(--color-accent); }
+    .toast-enter { transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out); }
+    .toast-leave { transition: opacity 150ms ease-in, transform 150ms ease-in; }
+    .toast-from { opacity: 0; transform: translate(-50%, 12px) !important; }
+    .toast-to { opacity: 1; transform: translate(-50%, 0) !important; }
+
+    /* ── Tinggi layar pendek: padatkan bertahap agar tetap satu layar ───── */
+    @media (max-height: 940px) and (min-width: 900px) {
+      .sr-value { font-size: 3.5rem; }
+      .stat-note { display: none; }
+      .stat-value { font-size: 2.25rem; }
+      .last-time { font-size: 1.9rem; }
+      .local, .last, .stat-box, .ctl { padding: var(--space-sm) var(--space-md); }
+    }
+    @media (max-height: 820px) and (min-width: 900px) {
+      .sr-value { font-size: 3.25rem; }
+      .stat-note, .unit-info, .richter-axis { display: none; }
+      .richter { margin-top: var(--space-sm); height: 22px; }
+    }
+    @media (max-height: 780px) and (min-width: 900px) {
+      }
+
+    /* ── Mobile: peta di atas, satu tab aktif di bawahnya ────────────────── */
+    @media (max-width: 899px) {
+      .tagline, .sys-clock { display: none; }
+      .bar { padding: var(--space-xs) var(--space-md); flex-wrap: nowrap; }
+      .bar-end { gap: var(--space-sm); }
+      .doc-link { min-height: 40px; padding: 0 var(--space-sm); }
+      .brand { font-size: var(--text-xl); }
+      .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(120px, 26%) minmax(0, 1fr); gap: 0; padding: 0; }
+      .map-frame { grid-column: 1; grid-row: 1; border: 0; border-bottom: var(--rule-hair) solid var(--color-rule); border-radius: 0; }
+      .map-layer { transform: none; will-change: auto; }
+      .col-sensor, .panel { grid-column: 1; grid-row: 2; transform: none; height: 100%; padding: var(--space-sm); }
+      .col-sensor:not(.is-active) { display: none; }
+      .col-sensor.only-sys > :not(.ctl) { display: none; }
+      .col-sensor:not(.only-sys) > .ctl { display: none; }
+      .panel.m-hide { display: none; }
+      .panel { padding: 0; }
+      .panel.card { border: 0; border-radius: 0; background: none; }
+      .panel-head { display: none; }
+      .sr-value { font-size: 3.5rem; }
+      .stat-value { font-size: 2rem; }
+      .last-time { font-size: 1.75rem; }
+      .stat-note { display: none; }
+      .local, .last, .stat-box { padding: var(--space-sm); }
+      .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); border-top: var(--rule-hair) solid var(--color-rule); background: var(--color-paper); }
+      .tabbar .tab { border: 0; border-top: 2px solid transparent; min-height: 48px; font-size: var(--text-sm); }
+      .tabbar .tab[aria-selected="true"] { border-top-color: var(--color-accent); color: var(--color-accent); }
+      .form-manual { grid-template-columns: 1fr 1fr; }
+      .ctl-btns { grid-template-columns: 1fr; }
+      .toast { bottom: calc(var(--space-3xl) - var(--space-xs)); }
+    }
+
     @media (prefers-reduced-motion: reduce) {
-      .hero-panel.quaking { animation: none; }
+      .map-layer, .col-sensor, .panel { transform: none; will-change: auto; }
+      .sensor.quaking { animation: none; }
       .richter span { transition-delay: 0ms; }
       .sensor-pin::after { animation: none; opacity: 0.5; transform: scale(1.6); }
       .sensor-pin.alarm b { animation: fade-in 600ms ease-out reverse; }
       .quake-shake { animation: none; }
       .reveal, .tick, .fade-panel { animation: fade-in 200ms ease-out both; }
       .event-row.new-alert { animation: highlight 1.8s ease-out; }
-      .status-dot.online { animation: none; }
+      .stat-box.hit::before { animation: none; }
       .spin { animation-duration: 1.6s; }
-      .btn:active:not(:disabled) { transform: none; }
-    }
-    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-
-    body {
-      background-color: var(--bg);
-      color: var(--text);
-      font-family: 'Barlow Condensed', sans-serif;
-      min-height: 100vh;
-      overflow-x: hidden;
-    }
-
-    /* Scanline overlay */
-    body::after {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background: repeating-linear-gradient(
-        0deg,
-        transparent,
-        transparent 2px,
-        rgba(0,0,0,0.08) 2px,
-        rgba(0,0,0,0.08) 4px
-      );
-      pointer-events: none;
-      z-index: 9999;
-    }
-
-    .mono { font-family: 'Share Tech Mono', monospace; }
-
-    /* Grid bg */
-    .grid-bg {
-      background-image:
-        linear-gradient(rgba(30,42,56,0.4) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(30,42,56,0.4) 1px, transparent 1px);
-      background-size: 32px 32px;
-    }
-
-    /* Seismograph canvas */
-    #seismo {
-      width: 100%;
-      height: 64px;
-      display: block;
-    }
-
-    /* Status dot */
-    .status-dot {
-      width: 8px; height: 8px;
-      border-radius: 50%;
-      display: inline-block;
-    }
-    .status-dot.online {
-      background: var(--green);
-      box-shadow: 0 0 8px var(--green);
-      animation: blink 2s infinite;
-    }
-    .status-dot.offline {
-      background: var(--red);
-    }
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.4; }
-    }
-
-    /* Cards */
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-    }
-    .card-header {
-      padding: 10px 16px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .card-label {
-      font-size: 10px;
-      letter-spacing: 0.15em;
-      color: var(--muted-text);
-      text-transform: uppercase;
-      font-weight: 600;
-    }
-
-    /* Stat boxes */
-    .stat-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 14px 16px;
-      position: relative;
-      overflow: hidden;
-    }
-    .stat-box::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 2px;
-    }
-    .stat-box.amber::before { background: var(--amber); }
-    .stat-box.red::before { background: var(--red); }
-    .stat-box.green::before { background: var(--green); }
-
-    /* Table rows */
-    .event-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 16px;
-      border-bottom: 1px solid rgba(30,42,56,0.6);
-      transition: background 0.15s;
-    }
-    .event-row:hover { background: rgba(255,255,255,0.02); }
-    .event-row:last-child { border-bottom: none; }
-    .event-row.new-alert {
-      animation: row-in 480ms var(--ease-out) both, highlight 1.8s ease-out;
-    }
-    @keyframes row-in {
-      from { clip-path: inset(0 0 100% 0); transform: translateY(-8px); }
-      to   { clip-path: inset(0 0 0 0);    transform: none; }
-    }
-    @keyframes highlight {
-      0% { background: rgba(239,68,68,0.22); }
-      100% { background: transparent; }
-    }
-
-    /* Badge */
-    .badge {
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 2px;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-    }
-    .badge-group { background: rgba(59,130,246,0.2); color: #93c5fd; border: 1px solid rgba(59,130,246,0.3); }
-    .badge-personal { background: rgba(75,85,99,0.3); color: #9ca3af; border: 1px solid rgba(75,85,99,0.3); }
-
-    /* Inputs */
-    .inp {
-      background: #0a1018;
-      border: 1px solid var(--border);
-      border-radius: 3px;
-      padding: 7px 10px;
-      color: var(--text);
-      font-family: 'Share Tech Mono', monospace;
-      font-size: 12px;
-      outline: none;
-      transition: border-color 0.15s;
-      width: 100%;
-    }
-    .inp:focus { border-color: var(--amber); }
-    .inp::placeholder { color: var(--muted-text); }
-
-    select.inp option { background: #0d1117; }
-
-    /* Buttons */
-    .btn {
-      padding: 8px 16px;
-      border-radius: 3px;
-      font-family: 'Barlow Condensed', sans-serif;
-      font-weight: 600;
-      font-size: 13px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      cursor: pointer;
-      transition: background-color 150ms, border-color 150ms, color 150ms, transform 100ms var(--ease-out);
-      border: 1px solid transparent;
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    }
-    .btn:active:not(:disabled) { transform: scale(0.97); }
-    .btn:disabled { cursor: progress; }
-    .btn-amber {
-      background: var(--amber);
-      color: #000;
-      border-color: var(--amber);
-    }
-    .btn-amber:hover { background: #fbbf24; }
-    .btn-amber:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-ghost {
-      background: transparent;
-      color: var(--muted-text);
-      border-color: var(--border);
-    }
-    .btn-ghost:hover:not(:disabled), .btn-ghost[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
-    .btn-danger {
-      background: transparent;
-      color: var(--red);
-      border-color: rgba(239,68,68,0.3);
-    }
-    .btn-danger:hover { background: rgba(239,68,68,0.1); }
-    .btn-delete {
-      background: transparent;
-      color: var(--muted-text);
-      border: none;
-      padding: 6px;
-      border-radius: 3px;
-      cursor: pointer;
-      transition: color 150ms, background-color 150ms;
-      display: inline-flex;
-    }
-    .btn-delete:hover { background: rgba(239,68,68,0.08); }
-    .btn-delete:hover { color: var(--red); }
-
-    /* Toast */
-    .toast-enter { transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out); }
-    .toast-leave { transition: opacity 150ms ease-in, transform 150ms ease-in; }
-    .toast-from { opacity: 0; transform: translate(-50%, 12px) !important; }
-    .toast-to { opacity: 1; transform: translate(-50%, 0) !important; }
-    .toast {
-      display: flex; align-items: center; gap: 10px;
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
-      max-width: calc(100vw - 32px);
-      background: #1a2332;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 10px 20px;
-      border-radius: 4px;
-      font-size: 13px;
-      z-index: 9997;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
-    }
-    .toast-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
-    .toast-dot.warn { background: var(--amber); }
-
-    /* Last event display */
-    .last-event-time {
-      font-family: 'Share Tech Mono', monospace;
-      font-size: 28px;
-      color: var(--amber);
-      letter-spacing: 0.05em;
-      line-height: 1;
-    }
-    .last-event-time { display: inline-block; font-variant-numeric: tabular-nums; }
-    .last-event-date {
-      font-family: 'Share Tech Mono', monospace;
-      font-size: 13px;
-      color: var(--muted-text);
-      margin-top: 4px;
-    }
-
-    /* Scrollbar */
-    ::-webkit-scrollbar { width: 4px; }
-    ::-webkit-scrollbar-track { background: var(--surface); }
-    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
-    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
-
-    /* Divider accent */
-    .accent-line {
-      width: 32px; height: 2px;
-      background: var(--amber);
-      margin-bottom: 8px;
+      .btn:active:not(:disabled), .icon-btn:active { transform: none; }
     }
   </style>
 </head>
-<body class="grid-bg" x-data="app()" x-cloak><!-- Alpine v3 memanggil init() otomatis; x-init="init()" membuat WS dobel -->
+<body x-data="app()" x-cloak><!-- Alpine v3 memanggil init() otomatis; x-init="init()" membuat WS dobel -->
 
   <!-- PENDARAN GEMPA -->
   <div x-ref="vignette" class="quake-vignette" aria-hidden="true"></div>
   <div class="sr-only" aria-live="assertive" x-text="announce"></div>
 
-  <!-- HERO: PETA -->
-  <section class="hero" x-ref="hero" aria-labelledby="map-title">
-    <div id="map" :class="placing ? 'placing' : ''" role="application" aria-label="Peta lokasi sensor dan gempa BMKG"></div>
-    <div class="hero-scrim" aria-hidden="true"></div>
-    <div class="hero-inner">
-    <!-- HEADER -->
-    <header class="header hero-head">
-      <div>
-        <h1 style="font-size:32px; font-weight:900; letter-spacing:0.05em; line-height:1; color:#fff; margin:0;">
-          QUAKE<span style="color:var(--amber)">NOTIFY</span>
-        </h1>
-        <div style="font-size:11px; letter-spacing:0.2em; color:var(--muted-text); text-transform:uppercase; margin-top:6px;">
-          Seismic Early Warning System
-        </div>
+  <div class="shell">
+    <!-- BAR ATAS -->
+    <header class="bar">
+      <div class="brandline">
+        <h1 class="brand">QUAKE<span>NOTIFY</span></h1>
+        <span class="tagline">Sistem peringatan dini gempa</span>
       </div>
-      <div style="display:flex; align-items:center; gap:18px;">
-      <a class="doc-link" href="/docs.html">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 13h4"/><path d="M10 17h4"/></svg>
-        Doc
-      </a>
-      <div style="text-align:right;">
-        <div style="display:flex; align-items:center; gap:8px; justify-content:flex-end; margin-bottom:6px;">
-          <span class="status-dot" :class="online ? 'online' : 'offline'"></span>
-          <span style="font-size:11px; letter-spacing:0.15em; text-transform:uppercase;"
-            :style="online ? 'color:var(--green)' : 'color:var(--red)'"
-            x-text="online ? 'SYSTEM ONLINE' : 'DISCONNECTED'"></span>
+      <div class="bar-end">
+        <a class="doc-link" href="/docs.html">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 13h4"/><path d="M10 17h4"/></svg>
+          Doc
+        </a>
+        <div class="sys">
+          <div class="sys-state" :data-tone="online ? 'ok' : 'bad'" x-text="online ? 'System online' : 'Disconnected'"></div>
+          <div class="sys-clock mono num" x-text="currentTime"></div>
         </div>
-        <div class="mono num" style="font-size:11px; color:var(--muted-text)" x-text="currentTime"></div>
-      </div>
       </div>
     </header>
 
-      <aside class="hero-panel" :class="{ collapsed: !panelOpen, quaking: quaking }">
-        <div class="panel-head">
-          <span class="status-pill" :class="quaking ? 'alarm' : ''">
-            <span class="pill-dot"></span><span x-text="quaking ? 'Gempa' : 'Siaga'"></span>
-          </span>
-          <h2 class="card-label" id="map-title" style="margin:0; flex:1; min-width:0;">QuakeNotify-1</h2>
-          <button class="icon-btn" @click="togglePlacing()" :aria-pressed="placing"
-            :aria-label="sensor ? 'Pindah lokasi sensor' : 'Atur lokasi sensor'" :title="sensor ? 'Pindah lokasi sensor' : 'Atur lokasi sensor'">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>
-          </button>
-          <button class="icon-btn panel-toggle" @click="togglePanel()" :aria-expanded="panelOpen" :aria-label="panelOpen ? 'Ciutkan panel' : 'Tampilkan panel'">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
-          </button>
-        </div>
-        <div x-show="placing" class="placing-hint">Klik lokasi sensor di peta · Esc untuk batal</div>
-        <div x-show="!sensor && !placing && panelOpen" class="placing-hint" style="color:var(--muted-text)">
-          Lokasi sensor belum diatur. Tekan ikon pin, lalu klik peta.
-        </div>
+    <!-- PANGGUNG: PETA + PANEL MELAYANG -->
+    <main class="stage" x-ref="stage">
+        <!-- KOLOM SENSOR -->
+        <div class="col-sensor" :class="{ 'is-active': tab === 'sensor' || tab === 'sistem', 'only-sys': tab === 'sistem' }">
 
-        <div x-show="panelOpen" class="panel-body">
-          <!-- SENSOR LOKAL: perkiraan skala -->
-          <div class="local">
-            <div class="local-row">
-              <div>
-                <div class="sr-value num"><span x-text="srDisplay"></span><small>SR</small></div>
-                <div class="local-meta" title="Satu sensor tidak tahu jarak ke pusat gempa; SR dihitung dari intensitas dengan anggapan sensor dekat pusat">perkiraan</div>
-              </div>
-              <div class="local-side">
-                <div class="mmi" x-text="localScale ? 'MMI ' + localScale.mmi_label : 'Belum ada guncangan'"></div>
-                <div class="local-meta num" x-text="localInfo"></div>
-              </div>
-            </div>
-            <div class="richter" aria-hidden="true">
-              <template x-for="n in 9" :key="n">
-                <span :class="segClass(n)" :style="'--i:' + n"></span>
-              </template>
-            </div>
-            <div class="richter-axis mono" aria-hidden="true"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span></div>
-          </div>
-
-          <div class="list-head">
-            <span class="card-label">Gempa terkini · BMKG</span>
-            <span class="mono" style="font-size:10px; color:var(--muted-text);" x-text="bmkgStatus"></span>
-          </div>
-          <div class="quake-list">
-            <template x-if="quakes.length === 0">
-              <div style="padding:16px; color:var(--muted-text); font-size:13px;" x-text="bmkgError ? 'Data BMKG tidak terjangkau. Cek internet laptop.' : 'Memuat data BMKG'"></div>
-            </template>
-            <template x-for="q in quakes" :key="q.key">
-              <button class="quake-item" @click="focusQuake(q)">
-                <span class="mag" :class="q.recent ? 'recent' : ''" x-text="q.mag.toFixed(1)"></span>
-                <span>
-                  <span class="quake-where" x-text="q.wilayah"></span>
-                  <span class="quake-meta" style="display:block;" x-text="q.ago + ' · ' + q.depth + (q.dist !== null ? ' · ' + q.dist + ' km dari sensor' : '')"></span>
-                </span>
-              </button>
-            </template>
-          </div>
-        </div>
-      </aside>
-    </div>
-  </section>
-
-  <!-- MAIN LAYOUT -->
-  <div x-ref="main" style="max-width: 900px; margin: 0 auto; padding: 20px 16px;">
-
-
-    <!-- SEISMOGRAPH -->
-    <div class="card" style="margin-bottom:16px; padding: 12px 16px;">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-        <span class="card-label">Live Seismograph</span>
-        <span class="mono" style="font-size:10px; color:var(--muted-text)">CH-01 · QuakeNotify-1</span>
-      </div>
-      <canvas id="seismo" aria-label="Grafik seismograf"></canvas>
-    </div>
-
-    <!-- STATS ROW -->
-    <div class="grid-stats">
-      <div class="stat-box amber" x-ref="boxTotal">
-        <div class="card-label" style="margin-bottom:6px;">Total Event</div>
-        <div class="stat-value num" style="color:var(--amber);" x-ref="total" x-text="events.length"></div>
-        <div style="font-size:11px; color:var(--muted-text); margin-top:4px;">Sepanjang waktu</div>
-      </div>
-      <div class="stat-box red" x-ref="boxToday">
-        <div class="card-label" style="margin-bottom:6px;">Hari Ini</div>
-        <div class="stat-value num" style="color:var(--red);" x-ref="today" x-text="todayCount"></div>
-        <div style="font-size:11px; color:var(--muted-text); margin-top:4px;" x-text="todayDate"></div>
-      </div>
-      <div class="stat-box green">
-        <div class="card-label" style="margin-bottom:6px;">Penerima WA</div>
-        <div class="stat-value num" style="color:var(--green);" x-text="recipients.length"></div>
-        <div style="font-size:11px; color:var(--muted-text); margin-top:4px;">Aktif terdaftar</div>
-      </div>
-    </div>
-
-    <!-- LAST DETECTED + HISTORY -->
-    <div class="grid-a">
-
-      <!-- LAST DETECTED -->
-      <div class="card" style="padding:20px;">
-        <div class="card-label" style="margin-bottom:12px;">Last Detected</div>
-        <template x-if="lastEvent">
-          <div>
-            <div class="accent-line"></div>
-            <div class="last-event-time" x-ref="lastTime" x-text="lastEventTime"></div>
-            <div class="last-event-date" x-text="lastEventDate"></div>
-            <div style="margin-top:12px; font-size:12px; color:var(--muted-text);">
-              Unit: <span class="mono" style="color:var(--text);" x-text="lastUnit"></span>
-            </div>
-          </div>
-        </template>
-        <template x-if="!lastEvent">
-          <div style="color:var(--muted-text); font-size:14px; padding-top:8px;">Belum ada event</div>
-        </template>
-      </div>
-
-      <!-- HISTORY -->
-      <div class="card">
-        <div class="card-header">
-          <span class="card-label">Riwayat Gempa</span>
-          <span class="mono num" style="font-size:10px; color:var(--muted-text);" x-text="events.length + ' records'"></span>
-        </div>
-        <div style="max-height:200px; overflow-y:auto;">
-          <template x-if="events.length === 0">
-            <div style="padding:24px; text-align:center; color:var(--muted-text); font-size:13px;">
-              Belum ada event terdeteksi
-            </div>
-          </template>
-          <template x-for="(e, i) in events" :key="e.id">
-            <div class="event-row" :class="i === 0 && newAlert ? 'new-alert' : ''">
-              <div style="display:flex; align-items:center; gap:10px;">
-                <span style="width:6px; height:6px; border-radius:50%; background:var(--red); flex-shrink:0;"
-                  :style="i === 0 ? 'box-shadow:0 0 6px var(--red)' : 'opacity:0.4'"></span>
-                <span class="mono num" style="font-size:12px; color:var(--amber);" x-text="e.detected_at"></span>
-              </div>
-              <span style="display:flex; align-items:center; gap:8px;">
-                <span class="sr-badge num" x-show="e.scale" x-text="e.scale ? e.scale.sr.toFixed(1) + ' SR' : ''"></span>
-                <span class="mono" style="font-size:11px; color:var(--muted-text);" x-text="e.unit"></span>
-              </span>
-            </div>
-          </template>
-        </div>
-      </div>
-    </div>
-
-    <!-- RECIPIENTS + ACTIONS -->
-    <div class="grid-b">
-
-      <!-- RECIPIENTS -->
-      <div class="card">
-        <div class="card-header">
-          <span class="card-label">Penerima WhatsApp</span>
-          <span class="mono num" style="font-size:10px; color:var(--muted-text);" x-text="recipients.length + ' terdaftar'"></span>
-        </div>
-
-        <!-- LIST -->
-        <div style="max-height:180px; overflow-y:auto; border-bottom:1px solid var(--border);">
-          <template x-if="recipients.length === 0">
-            <div style="padding:20px; text-align:center; color:var(--muted-text); font-size:13px;">
-              Belum ada penerima
-            </div>
-          </template>
-          <template x-for="r in recipients" :key="r.id">
-            <div class="event-row">
-              <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-                <span class="badge" :class="r.type === 'group' ? 'badge-group' : 'badge-personal'"
-                  x-text="r.type === 'group' ? 'Grup' : 'Personal'"></span>
-                <span style="font-weight:600; color:#fff; white-space:nowrap;" x-text="r.name"></span>
-                <span class="mono" style="font-size:10px; color:var(--muted-text); overflow:hidden; text-overflow:ellipsis;" x-text="r.chat_id"></span>
-              </div>
-              <button class="btn-delete" @click="deleteRecipient(r.id)" :aria-label="'Hapus ' + r.name">
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          <section class="card sensor" :class="{ quaking: quaking }" aria-labelledby="map-title">
+            <div class="sensor-head">
+              <span class="state" :class="quaking ? 'alarm' : ''" x-text="quaking ? 'Gempa' : 'Siaga'"></span>
+              <h2 id="map-title">QuakeNotify-1</h2>
+              <button class="icon-btn" @click="togglePlacing()" :aria-pressed="placing"
+                :aria-label="sensor ? 'Pindah lokasi sensor' : 'Atur lokasi sensor'" :title="sensor ? 'Pindah lokasi sensor' : 'Atur lokasi sensor'">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>
               </button>
             </div>
-          </template>
-        </div>
+            <div x-show="placing" class="hint">Klik lokasi sensor di peta. Esc untuk batal.</div>
+            <div x-show="!sensor && !placing" class="hint quiet">Lokasi sensor belum diatur. Tekan ikon pin, lalu klik peta.</div>
 
-        <!-- ADD FORM -->
-        <div style="padding:12px; border-top:1px solid var(--border);">
-
-          <!-- Tab toggle -->
-          <div style="display:flex; gap:6px; margin-bottom:10px;">
-            <button @click="addMode='manual'" :aria-pressed="addMode==='manual'"
-              class="btn btn-ghost" style="flex:1; font-size:11px; padding:5px;">Manual</button>
-            <button @click="addMode='search'" :aria-pressed="addMode==='search'"
-              class="btn btn-ghost" style="flex:1; font-size:11px; padding:5px;">Cari Grup WA</button>
-            <button @click="addMode='link'" :aria-pressed="addMode==='link'"
-              class="btn btn-ghost" style="flex:1; font-size:11px; padding:5px;">Invite Link</button>
-          </div>
-
-          <!-- MANUAL -->
-          <div x-show="addMode==='manual'" class="fade-panel">
-            <div class="form-manual">
-              <select x-model="newType" class="inp">
-                <option value="personal">Personal</option>
-                <option value="group">Grup</option>
-              </select>
-              <input x-model="newName" placeholder="Nama" class="inp" />
-              <input x-model="newChatId"
-                :placeholder="newType === 'group' ? 'ID@g.us' : '628xxx'"
-                class="inp" @keyup.enter="addRecipient()" />
-              <button @click="addRecipient()" class="btn btn-amber" style="padding:7px 12px;" aria-label="Tambah penerima">
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-              </button>
+            <!-- SENSOR LOKAL: perkiraan skala -->
+            <div class="local">
+              <div class="local-row">
+                <div>
+                  <div class="sr-value num"><span x-text="srDisplay"></span><small>SR</small></div>
+                  <div class="local-note" title="Satu sensor tidak tahu jarak ke pusat gempa; SR dihitung dari intensitas dengan anggapan sensor dekat pusat">perkiraan</div>
+                </div>
+                <div class="local-side">
+                  <div class="mmi" x-text="localScale ? 'MMI ' + localScale.mmi_label : 'Belum ada guncangan'"></div>
+                  <div class="local-note num" x-text="localInfo"></div>
+                </div>
+              </div>
+              <div class="richter" aria-hidden="true">
+                <template x-for="n in 9" :key="n">
+                  <span :class="segClass(n)" :style="'--i:' + n"></span>
+                </template>
+              </div>
+              <div class="richter-axis mono" aria-hidden="true"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span></div>
             </div>
-          </div>
 
-          <!-- SEARCH GRUP -->
-          <div x-show="addMode==='search'" class="fade-panel">
-            <div style="display:flex; gap:6px; margin-bottom:8px;">
-              <input x-model="groupQuery" placeholder="Ketik nama grup..." class="inp"
-                @keyup.enter="searchGroups()" style="flex:1" />
-              <button @click="searchGroups()" class="btn btn-ghost" style="padding:7px 12px; min-width:64px;"
-                :disabled="groupSearching" :aria-busy="groupSearching">
-                <svg x-show="groupSearching" class="ico spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-                <span x-show="!groupSearching">Cari</span>
-              </button>
-            </div>
-            <div style="max-height:120px; overflow-y:auto;">
-              <template x-if="groupResults.length === 0 && groupSearched">
-                <div style="font-size:12px; color:var(--muted-text); padding:8px 0;">Grup tidak ditemukan</div>
-              </template>
-              <template x-for="g in groupResults" :key="g.id">
-                <div style="display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-radius:3px; background:#0a1018; margin-bottom:4px;">
-                  <div>
-                    <span style="font-weight:600; color:#fff; font-size:13px;" x-text="g.subject"></span>
-                    <span class="mono num" style="font-size:10px; color:var(--muted-text); margin-left:8px;" x-text="g.size + ' anggota'"></span>
-                  </div>
-                  <button @click="addGroupFromSearch(g)" class="btn btn-amber" style="padding:4px 8px;" :aria-label="'Tambah grup ' + g.subject">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-                  </button>
+            <!-- KALIBRASI: nilai mentah ADXL335 -->
+            <div class="calib" aria-label="Nilai mentah sensor untuk kalibrasi">
+              <div class="calib-head">
+                <b>Nilai sensor (ADC)</b>
+                <span :class="{ live: readingFresh }" x-text="readingFresh ? 'langsung' : 'menunggu data sensor'"></span>
+              </div>
+              <template x-for="a in axes" :key="a.k">
+                <div class="calib-row num" :class="{ big: readingFresh && Math.abs(a.d) >= 40 }">
+                  <span class="ax" x-text="a.k.toUpperCase()"></span>
+                  <span class="val" x-text="readingFresh ? a.v : '-'"></span>
+                  <span class="calib-bar" :title="'Baseline ' + (a.b ?? '-')"><i :style="a.bar"></i></span>
+                  <span class="dv" x-text="readingFresh ? (a.d > 0 ? '+' : '') + a.d : ''"></span>
                 </div>
               </template>
+              <div class="calib-foot">
+                <span>Baseline <b x-text="readingFresh && reading.base.length ? reading.base.join('/') : '-'"></b></span>
+                <span>Delta <b :class="{ over: readingFresh && reading.thr && reading.delta >= reading.thr }" x-text="readingFresh ? reading.delta + (reading.thr ? ' / ' + reading.thr : '') : '-'"></b></span>
+              </div>
             </div>
-          </div>
 
-          <!-- INVITE LINK -->
-          <div x-show="addMode==='link'" class="fade-panel">
-            <div style="display:flex; gap:6px;">
-              <input x-model="inviteLink" placeholder="https://chat.whatsapp.com/..." class="inp"
-                style="flex:1" @keyup.enter="joinByLink()" />
-              <button @click="joinByLink()" class="btn btn-ghost" style="padding:7px 12px; min-width:112px;"
-                :disabled="linkLoading" :aria-busy="linkLoading">
-                <svg x-show="linkLoading" class="ico spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-                <span x-text="linkLoading ? 'Bergabung' : 'Join & Tambah'"></span>
+          </section>
+
+          <!-- TERAKHIR TERDETEKSI + ANGKA -->
+          <section class="card" aria-label="Ringkasan event">
+            <div class="last">
+              <div class="last-top">
+                <span class="title">Terakhir terdeteksi</span>
+                <span class="last-unit" x-show="lastEvent">Unit: <span class="mono" x-text="lastUnit"></span></span>
+              </div>
+              <template x-if="lastEvent">
+                <div class="last-row">
+                  <div class="last-time" x-ref="lastTime" x-text="lastEventTime"></div>
+                  <div class="last-date" x-text="lastEventDate"></div>
+                </div>
+              </template>
+              <template x-if="!lastEvent">
+                <div class="empty" style="padding-left:0;">Belum ada event</div>
+              </template>
+            </div>
+            <div class="figs">
+              <div class="stat-box amber" x-ref="boxTotal">
+                <div class="label">Total event</div>
+                <div class="stat-value num" style="color:var(--color-accent);" x-ref="total" x-text="events.length"></div>
+                <div class="stat-note">Sepanjang waktu</div>
+              </div>
+              <div class="stat-box red" x-ref="boxToday">
+                <div class="label">Hari ini</div>
+                <div class="stat-value num" style="color:var(--color-error-ink);" x-ref="today" x-text="todayCount"></div>
+                <div class="stat-note" x-text="todayDate"></div>
+              </div>
+              <div class="stat-box green">
+                <div class="label">Penerima WA</div>
+                <div class="stat-value num" style="color:var(--color-success);" x-text="recipients.length"></div>
+                <div class="stat-note">Aktif terdaftar</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- KONTROL SISTEM -->
+          <section class="card ctl" aria-label="Kontrol sistem">
+            <div class="title">Kontrol sistem</div>
+            <div class="wa">
+              <div class="label">Status WA session</div>
+              <div class="wa-state" :data-tone="waTone" x-text="waStatus.status"></div>
+              <div class="meta" x-text="waStatus.phone || 'Belum ada nomor'"></div>
+            </div>
+            <div class="ctl-btns">
+              <button @click="testWa()" :disabled="testLoading" :aria-busy="testLoading" class="btn btn-ghost">
+                <svg x-show="testLoading" class="ico spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                <svg x-show="!testLoading" class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                <span x-text="testLoading ? 'Mengirim' : 'Test kirim WA'"></span>
+              </button>
+              <button @click="simulateAlert()" class="btn btn-danger">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                Simulasi alarm
               </button>
             </div>
-            <div style="font-size:10px; color:var(--muted-text); margin-top:4px;">
-              Nama grup akan otomatis terisi setelah join
+            <div class="unit-info">
+              <div>Unit: <span class="mono">QuakeNotify-1</span></div>
+              <div>Sensor: <span class="mono">ADXL335, 3 sumbu</span></div>
+              <div>Sambungan: <span class="mono">WiFi ke server</span></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- PETA BERBINGKAI: lapisan terjauh untuk parallax -->
+        <div class="map-frame">
+          <div class="seis-dock" aria-label="Seismograf langsung">
+            <div class="seis-head">
+              <span class="title">Seismograf langsung</span>
+              <span class="seis-state" :class="{ live: readingFresh }" x-text="readingFresh ? 'langsung, 30 detik terakhir' : 'menunggu data sensor'"></span>
+            </div>
+            <canvas id="seismo" role="img" aria-label="Grafik simpangan sumbu X, Y, Z terhadap baseline"></canvas>
+          </div>
+          <div class="map-layer">
+            <div id="map" :class="placing ? 'placing' : ''" role="application" aria-label="Peta lokasi sensor dan gempa BMKG"></div>
+          </div>
+        </div>
+
+        <!-- PANEL KANAN: GEMPA BMKG / RIWAYAT / PENERIMA -->
+        <aside class="panel card" :class="{ collapsed: !panelOpen, 'm-hide': tab === 'sensor' || tab === 'sistem' }" aria-label="Data gempa dan penerima">
+          <div class="panel-head">
+            <div class="tabs" role="tablist" aria-label="Panel data" x-show="panelOpen">
+              <button class="tab" role="tab" id="tab-gempa" aria-controls="pane-gempa" :aria-selected="panelTab === 'gempa'" @click="setTab('gempa')">Gempa BMKG</button>
+              <button class="tab" role="tab" id="tab-riwayat" aria-controls="pane-riwayat" :aria-selected="panelTab === 'riwayat'" @click="setTab('riwayat')">Riwayat</button>
+              <button class="tab" role="tab" id="tab-penerima" aria-controls="pane-penerima" :aria-selected="panelTab === 'penerima'" @click="setTab('penerima')">Penerima</button>
+            </div>
+            <span class="panel-title" x-text="tabLabel"></span>
+            <button class="icon-btn panel-toggle" @click="togglePanel()" :aria-expanded="panelOpen" :aria-label="panelOpen ? 'Ciutkan panel' : 'Tampilkan panel'">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+            </button>
+          </div>
+
+          <div x-show="panelOpen" class="panel-body">
+
+            <!-- GEMPA BMKG -->
+            <div class="pane" id="pane-gempa" role="tabpanel" aria-labelledby="tab-gempa" x-show="panelTab === 'gempa'">
+              <div class="pane-top">
+                <span class="title">Gempa terkini BMKG</span>
+                <span class="label" x-text="bmkgStatus"></span>
+              </div>
+              <div class="scroll quake-list">
+                <template x-if="quakes.length === 0">
+                  <div class="empty" x-text="bmkgError ? 'Data BMKG tidak terjangkau. Cek internet laptop.' : 'Memuat data BMKG'"></div>
+                </template>
+                <template x-for="q in quakes" :key="q.key">
+                  <button class="quake-item" @click="focusQuake(q)">
+                    <span class="mag" :class="q.mag >= 5 ? 'hi' : q.mag >= 4 ? 'mid' : ''" x-text="q.mag.toFixed(1)"></span>
+                    <span style="min-width:0;">
+                      <span class="quake-where" :title="q.wilayah" x-text="q.wilayah"></span>
+                      <span class="quake-meta">
+                        <span :class="q.recent ? 'fresh' : ''" x-text="q.ago"></span>
+                        <span x-text="q.depth"></span>
+                        <span x-show="q.dist !== null" x-text="q.dist + ' km dari sensor'"></span>
+                      </span>
+                    </span>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <!-- RIWAYAT -->
+            <div class="pane" id="pane-riwayat" role="tabpanel" aria-labelledby="tab-riwayat" x-show="panelTab === 'riwayat'">
+              <div class="pane-top">
+                <span class="title">Riwayat gempa</span>
+                <span class="label num" x-text="events.length + ' records'"></span>
+              </div>
+              <div class="scroll">
+                <template x-if="events.length === 0">
+                  <div class="empty" style="text-align:center;">Belum ada event terdeteksi</div>
+                </template>
+                <template x-for="(e, i) in events" :key="e.id">
+                  <div class="event-row" :class="i === 0 && newAlert ? 'new-alert' : ''">
+                    <span class="ev-time" :class="i === 0 ? 'latest' : ''" x-text="e.detected_at"></span>
+                    <span class="ev-side">
+                      <span class="sr-badge num" x-show="e.scale" x-text="e.scale ? e.scale.sr.toFixed(1) + ' SR' : ''"></span>
+                      <span class="meta" x-text="e.unit"></span>
+                    </span>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- PENERIMA -->
+            <div class="pane" id="pane-penerima" role="tabpanel" aria-labelledby="tab-penerima" x-show="panelTab === 'penerima'">
+              <div class="pane-top">
+                <span class="title">Penerima WhatsApp</span>
+                <span class="label num" x-text="recipients.length + ' terdaftar'"></span>
+              </div>
+              <div class="scroll">
+                <template x-if="recipients.length === 0">
+                  <div class="empty" style="text-align:center;">Belum ada penerima</div>
+                </template>
+                <template x-for="r in recipients" :key="r.id">
+                  <div class="event-row">
+                    <div class="rcpt">
+                      <span class="badge" :class="r.type === 'group' ? 'badge-group' : 'badge-personal'" x-text="r.type === 'group' ? 'Grup' : 'Personal'"></span>
+                      <span class="rcpt-name" x-text="r.name"></span>
+                      <span class="rcpt-id" x-text="r.chat_id"></span>
+                    </div>
+                    <button class="icon-btn danger" @click="deleteRecipient(r.id)" :aria-label="'Hapus ' + r.name">
+                      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                    </button>
+                  </div>
+                </template>
+              </div>
+
+              <!-- FORM TAMBAH -->
+              <div class="add">
+                <div class="modes">
+                  <button @click="addMode='manual'" :aria-pressed="addMode==='manual'" class="btn btn-ghost">Manual</button>
+                  <button @click="addMode='search'" :aria-pressed="addMode==='search'" class="btn btn-ghost">Cari grup WA</button>
+                  <button @click="addMode='link'" :aria-pressed="addMode==='link'" class="btn btn-ghost">Invite link</button>
+                </div>
+
+                <div x-show="addMode==='manual'" class="fade-panel">
+                  <div class="form-manual">
+                    <select x-model="newType" class="inp" aria-label="Tipe penerima">
+                      <option value="personal">Personal</option>
+                      <option value="group">Grup</option>
+                    </select>
+                    <input x-model="newName" placeholder="Nama" aria-label="Nama penerima" class="inp" />
+                    <input x-model="newChatId" :placeholder="newType === 'group' ? 'ID@g.us' : '628xxx'" aria-label="Chat ID" class="inp" @keyup.enter="addRecipient()" />
+                    <button @click="addRecipient()" class="btn btn-amber" aria-label="Tambah penerima">
+                      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div x-show="addMode==='search'" class="fade-panel">
+                  <div class="row" style="margin-bottom:var(--space-xs);">
+                    <input x-model="groupQuery" placeholder="Ketik nama grup..." aria-label="Nama grup" class="inp" @keyup.enter="searchGroups()" />
+                    <button @click="searchGroups()" class="btn btn-ghost" style="min-width:64px;" :disabled="groupSearching" :aria-busy="groupSearching">
+                      <svg x-show="groupSearching" class="ico spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                      <span x-show="!groupSearching">Cari</span>
+                    </button>
+                  </div>
+                  <div style="max-height:96px; overflow-y:auto;">
+                    <template x-if="groupResults.length === 0 && groupSearched">
+                      <div class="meta" style="padding:var(--space-xs) 0;">Grup tidak ditemukan</div>
+                    </template>
+                    <template x-for="g in groupResults" :key="g.id">
+                      <div class="group-hit">
+                        <div style="min-width:0;">
+                          <strong x-text="g.subject"></strong>
+                          <span class="meta num" style="margin-left:var(--space-xs);" x-text="g.size + ' anggota'"></span>
+                        </div>
+                        <button @click="addGroupFromSearch(g)" class="btn btn-amber" :aria-label="'Tambah grup ' + g.subject">
+                          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                        </button>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+
+                <div x-show="addMode==='link'" class="fade-panel">
+                  <div class="row">
+                    <input x-model="inviteLink" placeholder="https://chat.whatsapp.com/..." aria-label="Invite link grup" class="inp" @keyup.enter="joinByLink()" />
+                    <button @click="joinByLink()" class="btn btn-ghost" style="min-width:112px;" :disabled="linkLoading" :aria-busy="linkLoading">
+                      <svg x-show="linkLoading" class="ico spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                      <span x-text="linkLoading ? 'Bergabung' : 'Join & tambah'"></span>
+                    </button>
+                  </div>
+                  <div class="meta" style="margin-top:var(--space-xs);">Nama grup akan otomatis terisi setelah join</div>
+                </div>
+
+                <div x-show="formError" x-text="formError" class="form-error" role="alert"></div>
+              </div>
             </div>
           </div>
+        </aside>
+    </main>
 
-          <div x-show="formError" x-text="formError"
-            style="margin-top:6px; font-size:11px; color:var(--red);"></div>
-        </div>
-      </div>
-
-      <!-- ACTIONS -->
-      <div class="card" style="padding:20px; display:flex; flex-direction:column; gap:12px;">
-        <div>
-          <div class="card-label" style="margin-bottom:12px;">Kontrol Sistem</div>
-          <div class="accent-line"></div>
-        </div>
-
-        <!-- Status WA -->
-        <div style="background:#0a1018; border:1px solid var(--border); border-radius:3px; padding:12px;">
-          <div style="font-size:11px; color:var(--muted-text); margin-bottom:4px; letter-spacing:0.1em;">STATUS WA SESSION</div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <span class="status-dot"
-              :class="{
-                'online': waStatus.status === 'WORKING',
-                'offline': waStatus.status === 'UNREACHABLE' || waStatus.status === 'FAILED' || waStatus.status === 'ERROR'
-              }"
-              :style="waStatus.status === 'SCAN_QR' || waStatus.status === 'NOT_FOUND' || waStatus.status === 'LOADING' ? 'background:var(--amber); box-shadow:0 0 8px var(--amber)' : ''"></span>
-            <span class="mono" style="font-size:12px;"
-              :style="waStatus.status === 'WORKING' ? 'color:var(--green)' : (waStatus.status === 'SCAN_QR' || waStatus.status === 'NOT_FOUND' || waStatus.status === 'LOADING' ? 'color:var(--amber)' : 'color:var(--red)')"
-              x-text="waStatus.status"></span>
-          </div>
-          <div class="mono" style="font-size:10px; color:var(--muted-text); margin-top:4px;"
-            x-text="waStatus.phone || '—'"></div>
-        </div>
-
-        <button @click="testWa()" :disabled="testLoading" :aria-busy="testLoading" class="btn btn-ghost" style="width:100%;">
-          <svg x-show="testLoading" class="ico spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-          <svg x-show="!testLoading" class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-          <span x-text="testLoading ? 'Mengirim' : 'Test Kirim WA'"></span>
-        </button>
-
-        <button @click="simulateAlert()" class="btn btn-danger" style="width:100%;">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-          Simulasi Alarm
-        </button>
-
-        <div style="margin-top:auto; padding-top:8px; border-top:1px solid var(--border);">
-          <div style="font-size:10px; color:var(--muted-text); line-height:1.6;">
-            <div>Unit: <span class="mono">QuakeNotify-1</span></div>
-            <div>Port: <span class="mono">/dev/cu.SLAB_USBtoUART</span></div>
-            <div>GPIO: <span class="mono">PIN 4 · 50ms poll</span></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-  </div><!-- end main -->
+    <!-- TAB BAR (mobile) -->
+    <nav class="tabbar" aria-label="Tampilan">
+      <button class="tab" :aria-selected="tab === 'sensor'" @click="setTab('sensor')">Sensor</button>
+      <button class="tab" :aria-selected="tab === 'sistem'" @click="setTab('sistem')">Sistem</button>
+      <button class="tab" :aria-selected="tab === 'gempa'" @click="setTab('gempa')">Gempa</button>
+      <button class="tab" :aria-selected="tab === 'riwayat'" @click="setTab('riwayat')">Riwayat</button>
+      <button class="tab" :aria-selected="tab === 'penerima'" @click="setTab('penerima')">Penerima</button>
+    </nav>
+  </div>
 
   <!-- TOAST -->
-  <div x-show="toast" role="status" class="toast mono"
+  <div x-show="toast" role="status" class="toast mono" :data-kind="toastKind"
     x-transition:enter="toast-enter" x-transition:enter-start="toast-from" x-transition:enter-end="toast-to"
     x-transition:leave="toast-leave" x-transition:leave-start="toast-to" x-transition:leave-end="toast-from">
-    <span class="toast-dot" :class="toastKind === 'warn' ? 'warn' : ''"></span>
     <span x-text="toast"></span>
   </div>
 
 <script>
 const TODAY = new Date().toISOString().slice(0, 10)
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+
+// Warna dibaca dari token CSS (satu sumber); di-cache setelah stylesheet termuat
+const _tok = {}
+function tok(name) {
+  if (_tok[name]) return _tok[name]
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  if (v) _tok[name] = v
+  return v
+}
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
 
 // Seismograph
 const canvas = document.getElementById('seismo')
@@ -840,8 +737,7 @@ const ctx = canvas.getContext('2d')
 let seismoData = []
 let quakeStart = -Infinity   // waktu (ms) gempa terakhir mulai digambar
 const QUAKE_MS = 3200
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-let animFrame
+let animFrame, frameNo = 0
 
 // Bentuk gelombang gempa: gelombang P kecil & cepat, lalu gelombang S besar yang meluruh.
 // ponytail: sintetis (bukan data sensor); ganti dengan nilai raw ESP bila nanti di-stream ke web
@@ -857,58 +753,140 @@ function resizeCanvas() {
   canvas.width = canvas.offsetWidth * window.devicePixelRatio
   canvas.height = canvas.offsetHeight * window.devicePixelRatio
   ctx.scale(window.devicePixelRatio, window.devicePixelRatio)
+  // jejak langsung selebar kanvas (derau dasar), supaya tidak kosong saat baru dibuka / reduced-motion
+  const W = canvas.offsetWidth, H = canvas.offsetHeight
+  seismoData = Array.from({ length: Math.max(0, W - 62) }, () => H / 2 + (Math.random() - 0.5) * H * 0.04)
 }
 
+// Sampel nyata dari sensor: simpangan tiap sumbu terhadap baseline (hitungan ADC), 30 detik terakhir.
+// Tampilan peta bawaan, diatur pemilik di tab Ruang quakenotify (18 Des). Tetap bisa digeser dan di-zoom; muat ulang kembali ke sini.
+const MAP_HOME = { center: [-7.72777, 108.13843], zoom: 8 }
+const SEIS_SPAN_MS = 30000
+const COUNTS_PER_G = 409.5   // sama dengan firmware (ADXL335 pada 3,3 V, ADC 12 bit); kalibrasi dengan memiringkan sensor 90 derajat
+let seis = []                // { t, d: [dx, dy, dz], thr }
+let seisRange = 120          // setengah tinggi lajur X/Y/Z (hitungan), menyesuaikan diri
+let seisDelta = 120          // tinggi lajur delta
+function seisPush(r) {
+  if (!r.base || r.base.length < 3) return
+  seisAdd([r.x - r.base[0], r.y - r.base[1], r.z - r.base[2]], r.thr || null)
+}
+function seisAdd(d, thr) {
+  const t = performance.now()
+  seis.push({ t, d, thr })
+  while (seis.length && t - seis[0].t > SEIS_SPAN_MS) seis.shift()
+}
+const seisLive = () => seis.length > 1 && performance.now() - seis[seis.length - 1].t < 3000
+const niceStep = v => { const p = 10 ** Math.floor(Math.log10(v)); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p }
+
 function drawSeismo() {
+  // reduced-motion: jejak diperbarui 4 kali/detik, bukan 60
+  frameNo++
+  if (reducedMotion.matches && frameNo % 15 !== 1) { animFrame = requestAnimationFrame(drawSeismo); return }
   const W = canvas.offsetWidth
   const H = canvas.offsetHeight
+  if (!W || !H) { animFrame = requestAnimationFrame(drawSeismo); return }
   ctx.clearRect(0, 0, W, H)
+  const now = performance.now()
 
-  // Grid lines
-  ctx.strokeStyle = 'rgba(30,42,56,0.8)'
-  ctx.lineWidth = 0.5
-  for (let y = 0; y <= H; y += H/4) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke()
+  // Simulasi alarm tanpa sensor: gelombang tiruan masuk ke empat lajur yang sama
+  if (!seisLive() || (seis.length && seis[seis.length - 1].sim)) {
+    const t = (now - quakeStart) / 1000
+    if (t >= 0 && t <= QUAKE_MS / 1000) {
+      const q = quakeSample(t, 400)
+      seisAdd([q, q * 0.7 + (Math.random() - 0.5) * 20, q * 0.4 + (Math.random() - 0.5) * 20], null)
+      seis[seis.length - 1].sim = true
+    }
+  }
+  const live = seisLive()
+  const thr = live ? (seis[seis.length - 1].thr || 0) : 0
+
+  // skala: lajur X/Y/Z berbagi satu skala agar sumbu bisa dibandingkan; lajur delta punya skala sendiri
+  let pk = 60, pd = 60
+  if (live) for (const s of seis) { for (const v of s.d) pk = Math.max(pk, Math.abs(v)); pd = Math.max(pd, Math.hypot(...s.d)) }
+  seisRange += (niceStep(pk * 1.15) - seisRange) * 0.08
+  seisDelta += (niceStep(Math.max(pd * 1.15, thr * 1.3)) - seisDelta) * 0.08
+
+  const x0 = 78, x1 = W - 12, axisH = 22, n = 4
+  const laneH = (H - axisH) / n
+  const font = tok('--font-mono') || 'monospace'
+  const names = ['X', 'Y', 'Z', 'Delta']
+  const cols = [tok('--color-accent'), tok('--color-success'), tok('--color-ink-2'), tok('--color-ink')]
+  const xAt = t => x0 + (1 - (now - t) / SEIS_SPAN_MS) * (x1 - x0)
+  ctx.font = `11px ${font}`
+  ctx.textBaseline = 'middle'
+
+  // kisi waktu tiap 5 detik, menembus semua lajur
+  ctx.lineWidth = 1
+  for (let k = 0; k <= 6; k++) {
+    const x = x0 + (x1 - x0) * k / 6
+    ctx.strokeStyle = tok('--color-rule'); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - axisH); ctx.stroke()
+    ctx.fillStyle = tok('--color-muted'); ctx.textAlign = k === 0 ? 'left' : k === 6 ? 'right' : 'center'
+    ctx.fillText(k === 6 ? 'sekarang' : '-' + (30 - k * 5) + ' dtk', k === 6 ? x1 : x, H - axisH / 2)
   }
 
-  // Center line
-  ctx.strokeStyle = 'rgba(61,81,102,0.5)'
-  ctx.lineWidth = 0.5
-  ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke()
-
-  // Add new data point
-  const now = performance.now()
-  const t = (now - quakeStart) / 1000
-  const energy = t >= 0 && t <= QUAKE_MS / 1000 ? Math.exp(-Math.max(t - 0.45, 0) * 1.2) : 0
-  const noise = (Math.random() - 0.5) * H * 0.06 + Math.sin(Date.now() / 800) * 2
-  seismoData.push(H/2 + noise + quakeSample(t, H))
-  if (seismoData.length > W) seismoData.shift()
-
-  // Draw line: amber saat tenang, memerah sebanding energi gempa lalu kembali
-  const r = 245 + (239 - 245) * energy, g = 158 + (68 - 158) * energy, b = 11 + (68 - 11) * energy
-  const color = `rgb(${r|0},${g|0},${b|0})`
-  ctx.beginPath()
-  ctx.strokeStyle = color
-  ctx.lineWidth = 1 + energy * 0.6
-  ctx.shadowColor = color
-  ctx.shadowBlur = 3 + energy * 6
-
-  seismoData.forEach((y, i) => {
-    if (i === 0) ctx.moveTo(i, y)
-    else ctx.lineTo(i, y)
-  })
-  ctx.stroke()
-  ctx.shadowBlur = 0
-
+  for (let i = 0; i < n; i++) {
+    const top = i * laneH, mid = top + laneH / 2, bot = top + laneH
+    const isDelta = i === 3
+    const R = isDelta ? seisDelta : seisRange
+    // pemisah lajur dan garis nol
+    ctx.strokeStyle = tok('--color-rule'); ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(0, bot); ctx.lineTo(x1 + 12, bot); ctx.stroke()
+    const base = isDelta ? bot - 5 : mid
+    ctx.strokeStyle = tok('--color-muted'); ctx.globalAlpha = 0.45
+    ctx.beginPath(); ctx.moveTo(x0, base); ctx.lineTo(x1, base); ctx.stroke(); ctx.globalAlpha = 1
+    const amp = isDelta ? laneH - 12 : laneH / 2 - 5
+    // label lajur dan skala
+    ctx.textAlign = 'left'; ctx.fillStyle = cols[i]; ctx.font = `600 13px ${tok('--font-body') || 'sans-serif'}`
+    ctx.fillText(names[i], 10, top + 14)
+    ctx.font = `11px ${font}`; ctx.fillStyle = tok('--color-muted'); ctx.textAlign = 'right'
+    if (live) {
+      ctx.fillText(isDelta ? Math.round(R) : '+' + Math.round(R), x0 - 6, top + 11)
+      if (!isDelta) ctx.fillText('-' + Math.round(R), x0 - 6, bot - 9)
+      ctx.fillText('0', x0 - 6, base)
+    }
+    if (!live) continue
+    // ambang alarm pada lajur delta
+    if (isDelta && thr) {
+      const y = base - Math.min(thr / R, 1) * amp
+      ctx.strokeStyle = tok('--color-error'); ctx.globalAlpha = 0.8; ctx.setLineDash([6, 5])
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1
+      ctx.fillStyle = tok('--color-error-ink'); ctx.textAlign = 'left'; ctx.fillText('ambang ' + thr, x0 + 6, y - 8)
+    }
+    // jejak; terputus bila ada celah data
+    const val = s => isDelta ? Math.hypot(...s.d) : s.d[i]
+    const yOf = v => isDelta ? base - Math.min(v / R, 1) * amp : base - Math.max(-1, Math.min(1, v / R)) * amp
+    ctx.beginPath(); let prev = null
+    seis.forEach(s => {
+      const x = xAt(s.t), y = yOf(val(s))
+      if (prev === null || s.t - prev > 1500) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+      prev = s.t
+    })
+    if (isDelta) {  // area di bawah delta, memerah di atas ambang
+      const last = seis[seis.length - 1]
+      ctx.save(); ctx.lineTo(xAt(last.t), base); ctx.lineTo(xAt(seis[0].t), base); ctx.closePath()
+      ctx.globalAlpha = 0.14; ctx.fillStyle = cols[i]; ctx.fill(); ctx.restore()
+      ctx.beginPath(); prev = null
+      seis.forEach(s => { const x = xAt(s.t), y = yOf(val(s)); if (prev === null || s.t - prev > 1500) ctx.moveTo(x, y); else ctx.lineTo(x, y); prev = s.t })
+    }
+    ctx.strokeStyle = cols[i]; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke()
+  }
+  if (!live) {
+    ctx.fillStyle = tok('--color-muted'); ctx.textAlign = 'center'; ctx.font = `14px ${tok('--font-body') || 'sans-serif'}`
+    ctx.fillText('Menunggu data sensor', (x0 + x1) / 2, (H - axisH) / 2)
+  }
   animFrame = requestAnimationFrame(drawSeismo)
 }
 
-window.addEventListener('resize', () => { resizeCanvas(); seismoData = [] })
+window.addEventListener('resize', resizeCanvas)
+new ResizeObserver(resizeCanvas).observe(canvas)
 setTimeout(() => { resizeCanvas(); drawSeismo() }, 100)
 
 // ── Peta (objek Leaflet sengaja di luar Alpine: proxy reaktif merusak Leaflet) ──
 const UNIT = 'QuakeNotify-1'
 const BMKG = 'https://data.bmkg.go.id/DataMKG/TEWS/'
+const TABS = ['sensor', 'sistem', 'gempa', 'riwayat', 'penerima']
+const TAB_LABEL = { sensor: 'Sensor', sistem: 'Sistem', gempa: 'Gempa BMKG', riwayat: 'Riwayat', penerima: 'Penerima' }
+const desktopMq = matchMedia('(min-width: 900px)')
 let map, sensorMarker, quakeLayer
 const quakeMarkers = {}
 
@@ -935,7 +913,8 @@ function seismicWaves(center, sr) {
   if (!map) return
   const px = 140 + Math.min(Math.max(sr || 4, 1), 9) * 25  // gempa lebih besar → riak lebih lebar
   const maxM = map.distance(map.containerPointToLatLng([0, 0]), map.containerPointToLatLng([px, 0]))
-  const style = { color: '#ef4444', weight: 2, fillColor: '#ef4444', interactive: false }
+  const c = tok('--color-error')
+  const style = { color: c, weight: 2, fillColor: c, interactive: false }
   const waves = [0, 380, 760].map(delay => ({ delay, c: L.circle(center, { ...style, radius: 1, opacity: 0, fillOpacity: 0 }).addTo(map) }))
   const t0 = performance.now(), DUR = 2000
   const step = now => {
@@ -953,7 +932,7 @@ function seismicWaves(center, sr) {
 }
 
 function sensorIcon() {
-  return L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
+  return L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12],
     html: '<span class="sensor-pin"><b></b><b></b><b></b><i></i></span>' })
 }
 
@@ -966,6 +945,27 @@ function replay(el, cls) {
   el.addEventListener('animationend', () => el.classList.remove(cls), { once: true })
 }
 
+// Parallax: pointer menggeser tiga lapisan (peta, kolom sensor, panel) dengan kedalaman berbeda.
+// Hanya untuk pointer halus dan bila reduced-motion mati; --px/--py di -1..1, diperhalus per frame.
+function startParallax(stage) {
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return
+  let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0
+  const loop = () => {
+    cx += (tx - cx) * 0.08; cy += (ty - cy) * 0.08
+    stage.style.setProperty('--px', cx.toFixed(3)); stage.style.setProperty('--py', cy.toFixed(3))
+    raf = (Math.abs(tx - cx) > 0.002 || Math.abs(ty - cy) > 0.002) ? requestAnimationFrame(loop) : 0
+  }
+  const kick = () => { if (!raf) raf = requestAnimationFrame(loop) }
+  stage.addEventListener('pointermove', e => {
+    if (reducedMotion.matches || !desktopMq.matches) return
+    const r = stage.getBoundingClientRect()
+    tx = ((e.clientX - r.left) / r.width - 0.5) * 2
+    ty = ((e.clientY - r.top) / r.height - 0.5) * 2
+    kick()
+  })
+  stage.addEventListener('pointerleave', () => { tx = 0; ty = 0; kick() })
+}
+
 // App
 function app() {
   return {
@@ -974,6 +974,8 @@ function app() {
     recipients: [],
     lastEvent: null,
     lastUnit: null,
+    reading: { x: 0, y: 0, z: 0, delta: 0, base: [], thr: null, at: 0 },
+    clock: Date.now(),
     newName: '',
     newChatId: '',
     newType: 'personal',
@@ -996,6 +998,8 @@ function app() {
     localAt: '',
     srShown: 0,            // nilai SR yang sedang digambar (dianimasikan)
     panelOpen: (() => { try { return localStorage.getItem('qn-panel') !== 'closed' } catch (e) { return true } })(),
+    tab: 'gempa',          // sensor | gempa | riwayat | penerima; disimpan di URL hash
+    isDesktop: desktopMq.matches,
     toast: '',
     toastKind: 'ok',
     announce: '',
@@ -1005,16 +1009,35 @@ function app() {
     ws: null,
     waStatus: { status: 'LOADING', phone: '' },
 
+    // di desktop kolom sensor selalu tampil, jadi tab "sensor" jatuh ke panel gempa
+    get panelTab() { return (this.tab === 'sensor' || this.tab === 'sistem') && this.isDesktop ? 'gempa' : this.tab },
+    get tabLabel() { return TAB_LABEL[this.panelTab] },
+    get readingFresh() { return this.clock - this.reading.at < 3000 },
+    get axes() {
+      const r = this.reading
+      return ['x', 'y', 'z'].map((k, i) => {
+        const b = r.base[i]
+        const d = b == null ? 0 : r[k] - b
+        const pct = Math.min(50, Math.abs(d) / 120 * 50)   // penuh = selisih 120 hitungan (~0,3 g)
+        return { k, v: r[k], b, d, bar: `--w:${pct}%;--sx:${d < 0 ? '-100%' : '0'}` }
+      })
+    },
+    get waTone() {
+      const s = this.waStatus.status
+      if (s === 'WORKING') return 'ok'
+      if (s === 'SCAN_QR' || s === 'NOT_FOUND' || s === 'LOADING') return 'warn'
+      return 'bad'
+    },
     get todayCount() {
       return this.events.filter(e => e.detected_at?.startsWith(TODAY)).length
     },
     get todayDate() {
       return new Date().toLocaleDateString('id-ID', { day:'numeric', month:'long', year:'numeric' })
     },
-    get srDisplay() { return this.localScale ? this.srShown.toFixed(1) : '–' },
+    get srDisplay() { return this.localScale ? this.srShown.toFixed(1) : '-' },
     get localInfo() {
       if (!this.localScale) return 'menunggu data sensor'
-      return `${this.localPeakG.toFixed(2)} g · ${this.localAt.split(' ')[1] || this.localAt}`
+      return `${this.localPeakG.toFixed(2)} g, ${this.localAt.split(' ')[1] || this.localAt}`
     },
     segClass(n) {
       if (!this.localScale || n > Math.round(this.srShown)) return ''
@@ -1047,11 +1070,25 @@ function app() {
       return this.lastEvent.split(' ')[0] || ''
     },
 
+    setTab(t) {
+      if (!TABS.includes(t)) return
+      this.tab = t
+      try { history.replaceState(null, '', '#' + t) } catch (e) {}
+      this.$nextTick(() => map?.invalidateSize())
+    },
+
     async init() {
+      // tab dari URL; tanpa hash: desktop membuka gempa, mobile membuka sensor
+      const h = location.hash.slice(1)
+      this.tab = TABS.includes(h) ? h : (desktopMq.matches ? 'gempa' : 'sensor')
+      desktopMq.addEventListener('change', e => { this.isDesktop = e.matches; this.$nextTick(() => map?.invalidateSize()) })
+      window.addEventListener('hashchange', () => { const x = location.hash.slice(1); if (TABS.includes(x)) this.tab = x })
+
       await Promise.all([this.loadEvents(), this.loadRecipients()])
       // tunggu x-cloak lepas: peta yang dibuat saat body tersembunyi berukuran 0 → zoom salah
       await new Promise(r => requestAnimationFrame(() => r()))
       this.initMap()
+      startParallax(this.$refs.stage)
       await this.loadSensor()
       this.loadQuakes()
       setInterval(() => this.loadQuakes(), 5 * 60 * 1000)  // BMKG cukup tiap 5 menit
@@ -1059,30 +1096,32 @@ function app() {
       this.startClock()
       await this.pollWaStatus()
       setInterval(() => this.pollWaStatus(), 30000)
+      setInterval(() => { this.clock = Date.now() }, 1000)  // basi-tidaknya data sensor
     },
 
     initMap() {
       if (!window.L) { this.bmkgStatus = 'peta gagal dimuat'; return }
       map = L.map('map', { zoomControl: false, attributionControl: false, worldCopyJump: true })
-        // Indonesia, tidak tertutup judul (atas) dan panel gempa (kanan, desktop)
-        .fitBounds([[-11, 95], [6, 141]], { paddingTopLeft: [16, 90], paddingBottomRight: [innerWidth > 720 ? 408 : 16, 16] })
+        // Indonesia penuh di dalam bingkai peta
+        .fitBounds([[-11, 95], [6, 141]], { padding: [16, 16] })
       L.control.zoom({ position: 'bottomleft' }).addTo(map)
       L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map)
       // sama dengan peta OMS: ubin OpenStreetMap standar, tanpa API key
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Data gempa: BMKG'
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, data gempa: BMKG'
       }).addTo(map)
       quakeLayer = L.layerGroup().addTo(map)
       map.on('click', e => { if (this.placing) this.saveSensor(e.latlng.lat, e.latlng.lng) })
       window.addEventListener('keydown', e => { if (e.key === 'Escape') this.placing = false })
+      new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById('map'))
     },
 
     drawSensor() {
       if (!map || !this.sensor) return
       if (!sensorMarker) {
         sensorMarker = L.marker(this.sensor, { icon: sensorIcon(), keyboard: false, zIndexOffset: 1000 })
-          .bindTooltip(UNIT, { direction: 'top', offset: [0, -8] }).addTo(map)
+          .bindTooltip(UNIT, { permanent: true, direction: 'right', offset: [14, 0], className: 'sensor-tip' }).addTo(map)
       } else sensorMarker.setLatLng(this.sensor)
     },
 
@@ -1090,7 +1129,7 @@ function app() {
       try {
         const list = await (await fetch('/api/sensors')).json()
         const s = list.find(x => x.unit === UNIT)
-        if (s) { this.sensor = [s.lat, s.lng]; this.drawSensor(); map?.setView(this.sensor, 7) }
+        if (s) { this.sensor = [s.lat, s.lng]; this.drawSensor(); map?.setView(MAP_HOME.center, MAP_HOME.zoom, { animate: false }) }
       } catch (e) { /* tanpa lokasi: peta tetap tampil Indonesia */ }
     },
 
@@ -1122,7 +1161,7 @@ function app() {
         for (const f of feeds) for (const g of [].concat(f.Infogempa.gempa)) seen.set(g.DateTime, g)
         this.rawQuakes = [...seen.values()].sort((a, b) => new Date(b.DateTime) - new Date(a.DateTime))
         this.bmkgError = false
-        this.bmkgStatus = 'BMKG · ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        this.bmkgStatus = 'BMKG ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
       } catch (e) {
         this.bmkgError = true
         this.bmkgStatus = 'BMKG tidak terjangkau'
@@ -1146,14 +1185,15 @@ function app() {
       if (!quakeLayer) return
       quakeLayer.clearLayers()
       for (const q of [...this.quakes].reverse()) {  // yang terbaru digambar paling atas
-        const color = q.recent ? '#ef4444' : '#f59e0b'
+        const color = q.recent ? tok('--color-error') : tok('--color-accent')
         quakeMarkers[q.key] = L.circleMarker([q.lat, q.lng], {
           radius: Math.max(4, Math.min(18, 3 + (q.mag - 3) * 3)),
-          color, weight: 1.5, fillColor: color, fillOpacity: q.recent ? 0.35 : 0.18,
+          color, weight: 2, fillColor: color, fillOpacity: q.recent ? 0.45 : 0.22,
         }).bindPopup(
           `<div class="pop-mag">M ${q.mag.toFixed(1)}</div>` +
-          `<div style="color:#fff">${esc(q.wilayah)}</div>` +
-          `<div class="pop-meta">${esc(q.waktu)} · kedalaman ${esc(q.depth)}</div>` +
+          `<div class="pop-where">${esc(q.wilayah)}</div>` +
+          `<div class="pop-meta">${esc(q.waktu)}</div>` +
+          `<div class="pop-meta">Kedalaman ${esc(q.depth)}</div>` +
           (q.dist !== null ? `<div class="pop-meta">${q.dist} km dari sensor</div>` : '') +
           (q.dirasakan ? `<div class="pop-meta">Dirasakan: ${esc(q.dirasakan)}</div>` : '')
         ).addTo(quakeLayer)
@@ -1198,7 +1238,11 @@ function app() {
       }
       this.ws.onmessage = (e) => {
         const data = JSON.parse(e.data)
-        if (data.type === 'alert') {
+        if (data.type === 'reading') {
+          this.reading = { x: data.x, y: data.y, z: data.z, delta: data.delta, base: data.base || [], thr: data.thr, at: Date.now() }
+          this.clock = Date.now()
+          seisPush(data)
+        } else if (data.type === 'alert') {
           this.events.unshift(data.event)
           this.lastEvent = data.event.detected_at
           this.lastUnit = data.event.unit
@@ -1220,7 +1264,7 @@ function app() {
       this.$nextTick(() => {
         this.newAlert = true
         replay(this.$refs.vignette, 'play')
-        if (!reducedMotion.matches) { replay(this.$refs.main, 'quake-shake'); replay(this.$refs.hero, 'quake-shake') }
+        if (!reducedMotion.matches) replay(this.$refs.stage, 'quake-shake')
         replay(this.$refs.boxTotal, 'hit')
         replay(this.$refs.boxToday, 'hit')
         this.alarmSensor(ev?.scale?.sr)
@@ -1234,8 +1278,7 @@ function app() {
     },
 
     async loadEvents() {
-      const r = await fetch('/api/events')
-      this.events = await r.json()
+      try { this.events = await (await fetch('/api/events')).json() } catch (e) { this.events = []; this.showToast('Server tidak terjangkau', 'warn') }
       if (this.events.length) {
         this.lastEvent = this.events[0].detected_at
         this.lastUnit = this.events[0].unit
@@ -1244,8 +1287,7 @@ function app() {
     },
 
     async loadRecipients() {
-      const r = await fetch('/api/recipients')
-      this.recipients = await r.json()
+      try { this.recipients = await (await fetch('/api/recipients')).json() } catch (e) { this.recipients = [] }
     },
 
     async addRecipient() {
@@ -1262,7 +1304,7 @@ function app() {
         await this.loadRecipients()
         this.showToast('Penerima ditambahkan')
       } else {
-        this.formError = 'Gagal — mungkin sudah terdaftar'
+        this.formError = 'Gagal, mungkin sudah terdaftar'
       }
     },
 
@@ -1288,7 +1330,7 @@ function app() {
         this.groupSearched = false
         this.showToast(`Grup "${g.subject}" ditambahkan`)
       } else {
-        this.formError = 'Gagal — mungkin sudah terdaftar'
+        this.formError = 'Gagal, mungkin sudah terdaftar'
       }
     },
 
@@ -1318,7 +1360,7 @@ function app() {
           this.showToast(`Grup "${name}" ditambahkan`)
         }
       } else {
-        this.formError = 'Gagal join — cek invite link'
+        this.formError = 'Gagal join, cek invite link'
       }
       this.linkLoading = false
     },
