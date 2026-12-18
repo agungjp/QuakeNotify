@@ -62,7 +62,7 @@ QuakeNotify/
 
 **`waha-data/`:**
 - Purpose: Waha WhatsApp session persistence across container restarts
-- Contains: WA auth session for phone `6282119661621`
+- Contains: WA auth session for phone `628123456789`
 - Mounted as Docker volume `./waha-data:/app/.sessions`
 - Generated: Yes (by Waha container after QR scan)
 - Committed: No

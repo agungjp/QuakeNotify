@@ -47,7 +47,7 @@
 - Purpose: Send WhatsApp messages via the `devlikeapro/waha` service
 - Location: External container, session data at `waha-data/`
 - Contains: WA session, QR auth state
-- Depends on: Linked WhatsApp account (session `6282119661621`)
+- Depends on: Linked WhatsApp account (session `628123456789`)
 - Used by: `server/main.py` via `httpx.AsyncClient` POST to `/api/sendText`
 
 ## Data Flow

@@ -15,7 +15,7 @@ WIB = timezone(timedelta(hours=7))
 
 WAHA_URL     = os.getenv("WAHA_URL", "http://waha:3000")
 WAHA_SESSION = os.getenv("WAHA_SESSION", "default")
-WAHA_API_KEY = os.getenv("WAHA_API_KEY", "quakenotify")
+WAHA_API_KEY = os.getenv("WAHA_API_KEY", "")
 
 clients: list[WebSocket] = []
 wa_state = new_wa_state()  # kapan/SR terakhir WA dikirim, untuk pengaturan kirim

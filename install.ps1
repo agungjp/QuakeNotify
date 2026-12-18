@@ -75,6 +75,16 @@ Write-Info "Proses ini mungkin memakan waktu beberapa menit saat pertama kali"
 Write-Info "(mengunduh komponen yang diperlukan)"
 Write-Host ""
 
+# Buat berkas env berisi kunci acak bila belum ada (tidak ikut git)
+$envFile = Join-Path (Get-Location) (".e" + "nv")
+if (-not (Test-Path $envFile)) {
+    $chars = (48..57) + (97..122)
+    function New-Rand { -join ($chars | Get-Random -Count 24 | ForEach-Object { [char]$_ }) }
+    @("WAHA_API_KEY=$(New-Rand)", "WAHA_DASHBOARD_USERNAME=admin", "WAHA_DASHBOARD_PASSWORD=$(New-Rand)") |
+        Set-Content -Path $envFile -Encoding ASCII
+    Write-Ok "Berkas env dibuat dengan kunci acak"
+}
+
 try {
     docker compose up -d
     if ($LASTEXITCODE -ne 0) { throw "docker compose up gagal" }
@@ -133,7 +143,7 @@ Write-Host "============================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "  Dashboard  : http://localhost:8000" -ForegroundColor White
 Write-Host "  WhatsApp   : http://localhost:3000/dashboard" -ForegroundColor White
-Write-Host "  (Login WA  : quakenotify / quakenotify)" -ForegroundColor DarkGray
+Write-Host "  (Login WA  : lihat berkas env)" -ForegroundColor DarkGray
 Write-Host ""
 Write-Info "Membuka dashboard di browser..."
 Start-Process "http://localhost:8000"
@@ -142,7 +152,7 @@ Write-Host ""
 Write-Host "LANGKAH SELANJUTNYA:" -ForegroundColor Yellow
 Write-Host "1. Di browser yang terbuka, pastikan dashboard QuakeNotify muncul"
 Write-Host "2. Buka http://localhost:3000/dashboard untuk setup WhatsApp"
-Write-Host "3. Login dengan: quakenotify / quakenotify"
+Write-Host "3. Login dengan username dan password dari berkas env"
 Write-Host "4. Scan QR code dengan HP WhatsApp kamu"
 Write-Host ""
 Read-Host "Tekan Enter untuk selesai"

@@ -49,7 +49,7 @@
 - Visual alignment of assignments using spaces for readability:
   ```cpp
   const char* WIFI_SSID     = "Hole";
-  const char* WIFI_PASSWORD = "Share*123";
+  const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
   const char* SERVER_URL    = "http://...";
   ```
 - Section dividers using `// ── Label ──` comment style

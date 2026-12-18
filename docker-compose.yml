@@ -5,7 +5,7 @@ services:
     environment:
       WAHA_URL: http://waha:3000
       WAHA_SESSION: default
-      WAHA_API_KEY: quakenotify
+      WAHA_API_KEY: ${WAHA_API_KEY:?isi WAHA_API_KEY di berkas env}
       DB_PATH: /data/quakenotify.db
     volumes:
       - ./data:/data
@@ -21,11 +21,11 @@ services:
     image: devlikeapro/waha:noweb
     restart: unless-stopped
     environment:
-      WHATSAPP_API_KEY: quakenotify
-      WAHA_DASHBOARD_USERNAME: quakenotify
-      WAHA_DASHBOARD_PASSWORD: quakenotify
+      WHATSAPP_API_KEY: ${WAHA_API_KEY:?isi WAHA_API_KEY di berkas env}
+      WAHA_DASHBOARD_USERNAME: ${WAHA_DASHBOARD_USERNAME:?isi di berkas env}
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?isi di berkas env}
       NOWEB_STORE_ENABLED: "true"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./waha-data:/app/.sessions

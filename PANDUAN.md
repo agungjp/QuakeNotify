@@ -60,7 +60,7 @@ Image WAHA di `docker-compose.yml` sudah untuk Windows (`noweb`). Di Mac Apple S
 
 ## 5. Hubungkan WhatsApp
 
-1. Buka WAHA: **http://localhost:3000/dashboard**. Login dan kata sandinya ada di `docker-compose.yml`.
+1. Buka WAHA: **http://localhost:3000/dashboard**. Login dan kata sandinya kamu isi sendiri di berkas env (salin dari contohnya, isi WAHA_API_KEY, WAHA_DASHBOARD_USERNAME, WAHA_DASHBOARD_PASSWORD dengan nilai acak, lalu docker compose up -d).
 2. Mulai sesi `default`, lalu scan QR: WhatsApp di HP, lalu Perangkat tertaut, lalu Tautkan perangkat.
 3. Tunggu status **WORKING**. Di dashboard, kartu Kontrol sistem menampilkan status yang sama.
 4. Kalau muncul `Connection Failure` atau sesi gagal: logout sesi itu di WAHA, mulai lagi, dan scan QR baru.

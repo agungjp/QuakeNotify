@@ -17,13 +17,13 @@
 - Fix approach: Use a `credentials.h` in `.gitignore`, or implement WiFi provisioning (e.g., SmartConfig or a captive portal on first boot).
 
 **WA status always shown as "WORKING" in dashboard — hardcoded:**
-- Issue: The WhatsApp session status card in `web/index.html` line 499-501 always displays a green "WORKING" dot with hardcoded phone number `6282119661621`. There is no actual API call to check Waha session health.
+- Issue: The WhatsApp session status card in `web/index.html` line 499-501 always displays a green "WORKING" dot with hardcoded phone number `628123456789`. There is no actual API call to check Waha session health.
 - Files: `web/index.html`
 - Impact: Dashboard misleads operators — WA may be disconnected/logged out but status shows healthy. Silent WA delivery failures.
 - Fix approach: Add a `/api/waha/status` endpoint that proxies `GET {WAHA_URL}/api/sessions/{session}` and poll it from the dashboard on load and periodically.
 
 **Phone number hardcoded in dashboard HTML:**
-- Issue: `6282119661621` (Agung's personal WA number) is embedded in the UI source at `web/index.html` line 501.
+- Issue: `628123456789` (Agung's personal WA number) is embedded in the UI source at `web/index.html` line 501.
 - Files: `web/index.html`
 - Impact: Personal data in source code. Must edit HTML to change displayed session owner.
 - Fix approach: Expose it from `/api/waha/status` and render dynamically.

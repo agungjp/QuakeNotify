@@ -67,8 +67,7 @@ Setelah dashboard terbuka di browser, kamu perlu menghubungkan akun WhatsApp:
 
 1. Buka tab baru di browser, pergi ke: **http://localhost:3000/dashboard**
 2. Login dengan:
-   - Username: `quakenotify`
-   - Password: `quakenotify`
+   - Username dan password: isi di berkas env (WAHA_DASHBOARD_USERNAME dan WAHA_DASHBOARD_PASSWORD)
 3. Klik tombol **"Start session"** atau **"SCAN QR"**
 4. Buka WhatsApp di HP kamu
 5. Ketuk **titik tiga (⋮)** di pojok kanan atas → pilih **"Perangkat Tertaut"**
@@ -167,7 +166,7 @@ Untuk menghentikan QuakeNotify:
 
 **Solusi:**
 1. Buka **http://localhost:3000/dashboard** di browser
-2. Login: `quakenotify` / `quakenotify`
+2. Login dengan username dan password dari berkas env
 3. Klik **"SCAN QR"** dan scan ulang dengan HP WhatsApp kamu
 4. Tunggu status berubah ke **"CONNECTED"**
 
@@ -229,7 +228,7 @@ Sensor Getar → ESP32 → Server (port 8000) → WhatsApp
 |----------|-------------|
 | Dashboard | http://localhost:8000 |
 | Waha (WA Gateway) | http://localhost:3000/dashboard |
-| Login Waha | quakenotify / quakenotify |
+| Login Waha | isi di berkas env |
 
 ### Perintah Berguna
 
