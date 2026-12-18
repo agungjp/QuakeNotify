@@ -9,7 +9,7 @@ import httpx
 import os
 import time
 
-from database import init_db, add_event, get_events, get_recipients, add_recipient, delete_recipient, get_sensors, set_sensor
+from database import get_settings, set_settings, new_wa_state, should_send_wa, WA_MODES, init_db, add_event, get_events, get_recipients, add_recipient, delete_recipient, get_sensors, set_sensor
 
 WIB = timezone(timedelta(hours=7))
 
@@ -18,8 +18,7 @@ WAHA_SESSION = os.getenv("WAHA_SESSION", "default")
 WAHA_API_KEY = os.getenv("WAHA_API_KEY", "quakenotify")
 
 clients: list[WebSocket] = []
-last_wa_sent: float = 0
-WA_COOLDOWN = 0  # detik minimum antar WA
+wa_state = new_wa_state()  # kapan/SR terakhir WA dikirim, untuk pengaturan kirim
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -51,6 +50,11 @@ class AlertPayload(BaseModel):
     timestamp: int = 0
     peak_g: float | None = Field(default=None, ge=0, le=16)  # puncak percepatan dari ESP
 
+class SettingsPayload(BaseModel):
+    wa_mode: str | None = None
+    wa_sr_delta: float | None = Field(default=None, ge=0.1, le=5)   # selisih SR minimum
+    wa_interval_s: int | None = Field(default=None, ge=5, le=3600)  # jeda minimum antar WA, detik
+
 class RecipientPayload(BaseModel):
     name: str
     chat_id: str
@@ -72,12 +76,10 @@ async def receive_alert(payload: AlertPayload):
 
 
 async def send_wa_alert(unit: str, now: str, scale=None):
-    global last_wa_sent
-    now_ts = time.time()
-    if now_ts - last_wa_sent < WA_COOLDOWN:
-        print(f"[WA] Cooldown aktif, skip kirim ({int(WA_COOLDOWN - (now_ts - last_wa_sent))}s lagi)")
+    cfg = get_settings()
+    if not should_send_wa(cfg, scale["sr"] if scale else None, time.time(), wa_state):
+        print(f"[WA] dilewati (mode {cfg['wa_mode']}, SR {scale['sr'] if scale else '?'})")
         return
-    last_wa_sent = now_ts
     recipients = get_recipients()
     headers = {"X-Api-Key": WAHA_API_KEY}
     text = (
@@ -101,6 +103,16 @@ async def send_wa_alert(unit: str, now: str, scale=None):
                 print(f"[WA] Gagal kirim ke {r['chat_id']}: {e}")
 
         await asyncio.gather(*[send_one(r) for r in recipients], return_exceptions=True)
+
+@app.get("/api/settings")
+def read_settings():
+    return get_settings()
+
+@app.put("/api/settings")
+def update_settings(payload: SettingsPayload):
+    if payload.wa_mode is not None and payload.wa_mode not in WA_MODES:
+        raise HTTPException(status_code=422, detail=f"wa_mode harus salah satu dari {list(WA_MODES)}")
+    return set_settings(payload.model_dump())
 
 @app.get("/api/events")
 def list_events():

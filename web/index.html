@@ -251,6 +251,12 @@
     .rcpt-id { font-size: var(--text-sm); color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     .add { padding: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
+    .rules { padding: var(--space-sm) var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); }
+    .rules-head { margin-bottom: var(--space-xs); }
+    .rules .modes { margin-bottom: var(--space-xs); }
+    .rules-field { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-sm); color: var(--color-ink-2); margin-bottom: var(--space-xs); }
+    .rules-field .inp { width: 7rem; text-align: right; }
+    .rules-note { font-size: var(--text-sm); color: var(--color-muted); }
     .modes { display: flex; gap: var(--space-xs); margin-bottom: var(--space-sm); }
     .modes .btn { flex: 1; padding: 0 var(--space-xs); font-size: var(--text-sm); }
     .form-manual { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-xs); }
@@ -616,6 +622,24 @@
                 <span class="title">Penerima WhatsApp</span>
                 <span class="label num" x-text="recipients.length + ' terdaftar'"></span>
               </div>
+              <!-- ATURAN KIRIM: kapan WA gempa dikirim -->
+              <div class="rules" role="group" aria-labelledby="rules-title">
+                <div class="rules-head"><span id="rules-title" class="title">Kapan WA dikirim</span></div>
+                <div class="modes" role="radiogroup" aria-labelledby="rules-title">
+                  <button class="btn btn-ghost" role="radio" :aria-checked="settings.wa_mode === 'verbose'" :aria-pressed="settings.wa_mode === 'verbose'" @click="saveSettings({ wa_mode: 'verbose' })">Setiap kejadian</button>
+                  <button class="btn btn-ghost" role="radio" :aria-checked="settings.wa_mode === 'sr'" :aria-pressed="settings.wa_mode === 'sr'" @click="saveSettings({ wa_mode: 'sr' })">Selisih SR</button>
+                  <button class="btn btn-ghost" role="radio" :aria-checked="settings.wa_mode === 'time'" :aria-pressed="settings.wa_mode === 'time'" @click="saveSettings({ wa_mode: 'time' })">Interval waktu</button>
+                </div>
+                <label class="rules-field" x-show="settings.wa_mode === 'sr'">
+                  <span>SR berubah minimal</span>
+                  <input class="inp num" type="number" min="0.1" max="5" step="0.1" :value="settings.wa_sr_delta" @change="saveSettings({ wa_sr_delta: +$event.target.value })" aria-describedby="rules-note" />
+                </label>
+                <label class="rules-field" x-show="settings.wa_mode === 'time'">
+                  <span>Jeda minimal (detik)</span>
+                  <input class="inp num" type="number" min="5" max="3600" step="5" :value="settings.wa_interval_s" @change="saveSettings({ wa_interval_s: +$event.target.value })" aria-describedby="rules-note" />
+                </label>
+                <p class="rules-note" id="rules-note" x-text="ruleNote"></p>
+              </div>
               <div class="scroll">
                 <template x-if="recipients.length === 0">
                   <div class="empty" style="text-align:center;">Belum ada penerima</div>
@@ -972,6 +996,7 @@ function app() {
     online: false,
     events: [],
     recipients: [],
+    settings: { wa_mode: 'verbose', wa_sr_delta: 0.3, wa_interval_s: 60 },
     lastEvent: null,
     lastUnit: null,
     reading: { x: 0, y: 0, z: 0, delta: 0, base: [], thr: null, at: 0 },
@@ -1021,6 +1046,12 @@ function app() {
         const pct = Math.min(50, Math.abs(d) / 120 * 50)   // penuh = selisih 120 hitungan (~0,3 g)
         return { k, v: r[k], b, d, bar: `--w:${pct}%;--sx:${d < 0 ? '-100%' : '0'}` }
       })
+    },
+    get ruleNote() {
+      const c = this.settings
+      if (c.wa_mode === 'sr') return `Kejadian baru langsung dikirim, lalu hanya bila SR berubah ${c.wa_sr_delta} atau lebih dari kiriman terakhir.`
+      if (c.wa_mode === 'time') return `Selama gempa berlangsung, WA dikirim paling cepat tiap ${c.wa_interval_s} detik.`
+      return 'Setiap deteksi langsung dikirim ke semua penerima.'
     },
     get waTone() {
       const s = this.waStatus.status
@@ -1084,7 +1115,7 @@ function app() {
       desktopMq.addEventListener('change', e => { this.isDesktop = e.matches; this.$nextTick(() => map?.invalidateSize()) })
       window.addEventListener('hashchange', () => { const x = location.hash.slice(1); if (TABS.includes(x)) this.tab = x })
 
-      await Promise.all([this.loadEvents(), this.loadRecipients()])
+      await Promise.all([this.loadEvents(), this.loadRecipients(), this.loadSettings()])
       // tunggu x-cloak lepas: peta yang dibuat saat body tersembunyi berukuran 0 → zoom salah
       await new Promise(r => requestAnimationFrame(() => r()))
       this.initMap()
@@ -1284,6 +1315,17 @@ function app() {
         this.lastUnit = this.events[0].unit
       }
       this.showScale(this.events.find(e => e.scale), false)
+    },
+
+    async loadSettings() {
+      try { this.settings = await (await fetch('/api/settings')).json() } catch (e) { /* tetap pakai bawaan */ }
+    },
+
+    async saveSettings(patch) {
+      const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
+      if (!res.ok) { this.showToast('Pengaturan gagal disimpan, periksa nilainya', 'warn'); await this.loadSettings(); return }
+      this.settings = await res.json()
+      this.showToast('Pengaturan kirim WA disimpan')
     },
 
     async loadRecipients() {
