@@ -1,14 +1,16 @@
 // QuakeNotify firmware — direkonstruksi 2026-11-04 dari flash board ESP8266
 // (sumber versi OLED tidak pernah di-commit; perilaku & pin dibaca dari biner).
 #include <Arduino.h>
-#include <Wire.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
 #ifdef ESP8266
+  #include <Wire.h>
+  #include <Adafruit_SSD1306.h>
   #include <ESP8266WiFi.h>
   #include <ESP8266HTTPClient.h>
   #include <WiFiClient.h>
 #else
+  #include <SPI.h>
+  #include <Adafruit_ST7789.h>
   #include <WiFi.h>
   #include <HTTPClient.h>
 #endif
@@ -17,22 +19,36 @@
 
 // ── Pin (ESP8266 NodeMCU) ────────────────────────────────────
 #ifdef ESP8266
-  #define PIN_SENSOR  A0   // sensor getar (ADC 0-1023)
   #define PIN_SDA     4    // D2
   #define PIN_SCL     5    // D1
   #define PIN_LED     2    // D4, LED onboard (aktif LOW)
   #define PIN_BUZZ    15   // D8: buzzer (di firmware lama disiapkan LOW; wajib LOW saat boot)
   #define PIN_MUTE    0    // D3: tombol FLASH di NodeMCU -> matikan bunyi
+  #define LED_ON      LOW
+  #define LED_OFF     HIGH
+  #define N_AXIS      1
+  static const uint8_t AXIS_PIN[N_AXIS] = {A0};
+  #define OVERSAMPLE  1
+  #define THRESHOLD_DEFAULT 15
 #else
-  #define PIN_SENSOR  34
-  #define PIN_SDA     21
-  #define PIN_SCL     22
-  #define PIN_LED     2
-  #define PIN_BUZZ    25
+  // ESP32 + ADXL335 3 sumbu + ST7789 240x240 SPI; rangkaian lengkap: WIRING.md
+  #define PIN_LED     27
+  #define PIN_BUZZ    25   // lewat transistor NPN
   #define PIN_MUTE    0    // tombol BOOT
+  #define PIN_TFT_DC  16
+  #define PIN_TFT_RST 4
+  #define PIN_TFT_CS  -1   // modul 1.3" umumnya tanpa CS (SPI mode 3)
+  #define LED_ON      HIGH
+  #define LED_OFF     LOW
+  #define N_AXIS      3
+  static const uint8_t AXIS_PIN[N_AXIS] = {34, 35, 32};  // X, Y, Z (ADC1)
+  #define OVERSAMPLE  4
+  #define THRESHOLD_DEFAULT 60   // ADC 12-bit: ~4x lebih halus dari ESP8266
 #endif
 
+#ifdef ESP8266
 #define OLED_ADDR     0x3C
+#endif
 #define UNIT_NAME     "QuakeNotify-1"
 #define CALIB_SAMPLES 100
 #define COOLDOWN_MS   2000   // jeda minimal antar event
@@ -43,15 +59,32 @@
 #define BUZZ_HZ       2700   // nada buzzer; atur bila bunyi kurang nyaring
 #define QUIET_MS      1000   // guncangan dianggap selesai setelah 1 dtk di bawah threshold
 #define BUZZ_MAX_MS   8000   // batas bunyi per kejadian guncangan, lalu diam walau masih bergetar
-// ADXL335 330 mV/g, A0 NodeMCU 3.3V/1023 -> ~102 angka per g. KALIBRASI: miringkan sensor 90 derajat,
-// selisih raw = angka per g sebenarnya, isi di sini.
+// ADXL335 330 mV/g pada 3,3V. ESP8266 A0 10-bit -> ~102 angka/g; ESP32 12-bit -> ~409 angka/g.
+// KALIBRASI: miringkan sensor 90 derajat, selisih raw = angka per g sebenarnya, isi di sini.
+#ifdef ESP8266
 #define COUNTS_PER_G  102.3f
+#else
+#define COUNTS_PER_G  409.5f
+#endif
 
+#ifdef ESP8266
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
+#else
+Adafruit_ST7789 display(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
+#endif
 bool oledOk = false;
 
-int threshold = 15;          // delta dari baseline (~100 angka = 1g); atur pakai '+' / '-'
-int baseline  = 0;
+int threshold = THRESHOLD_DEFAULT;  // delta dari baseline; atur pakai '+' / '-'
+int baseAxis[N_AXIS] = {0};         // baseline tiap sumbu
+int axisRaw[N_AXIS]  = {0};         // bacaan terakhir tiap sumbu
+float baseF[N_AXIS]  = {0};         // baseline berjalan (ikut menggeser pelan saat tenang)
+#define READING_MS    250           // dashboard cukup 4 bacaan/detik; kirim lebih rapat membuat sampling tersendat
+unsigned long lastReadingSent = 0;
+#define BASE_ALPHA    0.08f         // per jendela 300 ms: ~4 detik untuk menyusul geseran
+#define STILL_RANGE   40            // selisih puncak-ke-puncak tiap sumbu (hitungan) yang dianggap diam
+int wMin[N_AXIS] = {4095}, wMax[N_AXIS] = {0}, wN = 0;
+long wSum[N_AXIS] = {0};
+int baseline  = 0;                  // dipakai tampilan: baseline sumbu pertama
 int maxDelta  = 0;
 int eventCount = 0;
 unsigned long lastEvent = 0;
@@ -59,18 +92,58 @@ unsigned long lastReconnect = 0;
 unsigned long windowStart = 0, lastPrint = 0;
 int hits = 0, windowPeak = 0;
 int eventPeak = 0;           // puncak delta sejak kiriman terakhir
+uint16_t lastBg = 0xFFFF;  // warna latar ST7789 terakhir
 bool shaking = false, muted = false, buzzOn = false;
 unsigned long lastShake = 0, shakeStart = 0, holdUntil = 0;  // holdUntil: tahan bunyi untuk tes b
 
+// Layar: SSD1306 (ESP8266) atau ST7789 (ESP32), disatukan di tiga fungsi kecil.
+void lcdClear() {
+#ifdef ESP8266
+  display.clearDisplay();
+#else
+  display.fillScreen(ST77XX_BLACK);
+#endif
+}
+void lcdShow() {
+#ifdef ESP8266
+  display.display();
+#endif
+}
+
 void oledMsg(const char* a, const char* b = "") {
   if (!oledOk) return;
-  display.clearDisplay();
+  lcdClear();
+#ifdef ESP8266
   display.setTextSize(1);
   display.setCursor(0, 0);  display.println(a);
   display.setCursor(0, 16); display.println(b);
-  display.display();
+#else
+  display.setTextSize(2);
+  display.setCursor(0, 0);   display.println(a);
+  display.setCursor(0, 60);  display.println(b);
+#endif
+  lcdShow();
 }
 
+// Baca satu sumbu, dirata-rata OVERSAMPLE kali untuk meredam noise ADC
+int readAxis(int i) {
+  long s = 0;
+  for (int k = 0; k < OVERSAMPLE; k++) s += analogRead(AXIS_PIN[i]);
+  return s / OVERSAMPLE;
+}
+
+// Delta = besar vektor selisih semua sumbu dari baseline (N_AXIS=1 -> |selisih|)
+int readDelta() {
+  float sq = 0;
+  for (int i = 0; i < N_AXIS; i++) {
+    axisRaw[i] = readAxis(i);
+    float d = axisRaw[i] - baseAxis[i];
+    sq += d * d;
+  }
+  return (int)(sqrtf(sq) + 0.5f);
+}
+
+#ifdef ESP8266
 void scanI2C() {
   Serial.println("Scan I2C...");
   bool found = false;
@@ -80,11 +153,20 @@ void scanI2C() {
   }
   if (!found) Serial.println("  tidak ada perangkat I2C (cek SDA/SCL/VCC/GND)");
 }
+#endif
 
 void connectWifi() {
   Serial.printf("Connecting to %s\n", WIFI_SSID);
   oledMsg("Connecting WiFi...", WIFI_SSID);
   WiFi.mode(WIFI_STA);
+#ifndef ESP8266
+  WiFi.setSleep(false);  // modem sleep membuat tegangan 3V3 naik-turun; sensor ADXL335 ikut bergeser
+#endif
+  WiFi.disconnect();
+  delay(100);
+  int found = WiFi.scanNetworks();  // diagnosa: jaringan apa yang terlihat ESP (hanya 2.4 GHz)
+  Serial.printf("Scan: %d jaringan\n", found);
+  for (int i = 0; i < found && i < 15; i++) Serial.printf("  scan: '%s' rssi=%d ch=%d\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i), WiFi.channel(i));
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) { delay(500); Serial.print("."); }
   if (WiFi.status() == WL_CONNECTED) {
@@ -102,11 +184,16 @@ void connectWifi() {
 
 void calibrate() {
   oledMsg("Jangan disentuh!", "Kalibrasi...");
-  long sum = 0;
-  for (int i = 0; i < CALIB_SAMPLES; i++) { sum += analogRead(PIN_SENSOR); delay(10); }
-  baseline = sum / CALIB_SAMPLES;
+  long sum[N_AXIS] = {0};
+  for (int n = 0; n < CALIB_SAMPLES; n++) {
+    for (int i = 0; i < N_AXIS; i++) sum[i] += readAxis(i);
+    delay(10);
+  }
+  for (int i = 0; i < N_AXIS; i++) { baseAxis[i] = sum[i] / CALIB_SAMPLES; Serial.printf("Baseline[%d] = %d\n", i, baseAxis[i]); }
+  for (int i = 0; i < N_AXIS; i++) { baseF[i] = baseAxis[i]; wMin[i] = 4095; wMax[i] = 0; wSum[i] = 0; }
+  wN = 0;
+  baseline = baseAxis[0];
   maxDelta = 0;
-  Serial.printf("Baseline = %d\n", baseline);
 }
 
 void sendAlert(int peak) {
@@ -125,6 +212,23 @@ void sendAlert(int peak) {
     if (attempt < 3) delay(1000 << (attempt - 1));  // 1s, 2s
   }
   Serial.println("[HTTP] Alert tidak terkirim");
+}
+
+// Bacaan mentah ke dashboard (kalibrasi). Sekali coba, timeout pendek agar sampling tidak tersendat.
+void sendReading(int delta) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  String url = SERVER_URL;
+  url.replace("/api/alert", "/api/reading");
+  int y = axisRaw[N_AXIS > 1 ? 1 : 0], z = axisRaw[N_AXIS > 1 ? 2 : 0];
+  String body = String("{\"unit\":\"") + UNIT_NAME + "\",\"x\":" + axisRaw[0] + ",\"y\":" + y + ",\"z\":" + z +
+                ",\"delta\":" + delta + ",\"thr\":" + threshold + ",\"base\":[" + baseAxis[0] + "," +
+                baseAxis[N_AXIS > 1 ? 1 : 0] + "," + baseAxis[N_AXIS > 1 ? 2 : 0] + "]}";
+  static WiFiClient client;
+  static HTTPClient http;
+  static String lastUrl;
+  if (url != lastUrl) { http.end(); http.setReuse(true); http.setTimeout(200); http.begin(client, url); lastUrl = url; }
+  http.addHeader("Content-Type", "application/json");
+  if (http.POST(body) < 0) { http.end(); lastUrl = ""; }   // sambungan putus: bangun ulang di kiriman berikut
 }
 
 // Buzzer hanya bunyi selama guncangan > threshold (shaking) dan belum dibisukan.
@@ -152,23 +256,38 @@ void triggerEvent(int delta) {
   lastEvent = millis();
   if (!shaking) { shaking = true; muted = false; shakeStart = millis(); }  // guncangan baru: buzzer aktif lagi
   lastShake = millis();
-  digitalWrite(PIN_LED, LOW);
+  digitalWrite(PIN_LED, LED_ON);
   updateBuzz();  // bunyi dulu, baru kirim (kirim bisa makan beberapa detik)
   Serial.printf(">>> GEMPA #%d delta=%d g=%.3f\n", eventCount, delta, delta / COUNTS_PER_G);
   oledMsg("!!! GEMPA !!!", (String("g=") + String(delta / COUNTS_PER_G, 2)).c_str());
   sendAlert(delta);
-  digitalWrite(PIN_LED, HIGH);
+  digitalWrite(PIN_LED, LED_OFF);
 }
 
-void drawStatus(int raw, int delta) {
+void drawStatus(int delta) {
   if (!oledOk) return;
-  display.clearDisplay();
+#ifdef ESP8266
+  lcdClear();
   display.setCursor(0, 0);
   display.printf("Siaga %s\n", WiFi.status() == WL_CONNECTED ? " W:OK" : " W:--");
-  display.printf("Raw:%d Base:%d\n", raw, baseline);
+  display.printf("Raw:%d Base:%d\n", axisRaw[0], baseline);
   display.printf("Dlt:%d Max:%d\n", delta, maxDelta);
   display.printf("Thr:%d Ev:%d\n", threshold, eventCount);
-  display.display();
+  lcdShow();
+#else
+  // timpa teks dengan latar (tanpa clear) supaya tidak berkedip
+  uint16_t bg = shaking ? ST77XX_RED : ST77XX_BLACK;
+  if (bg != lastBg) { display.fillScreen(bg); lastBg = bg; }
+  display.setTextSize(3);
+  display.setTextColor(ST77XX_WHITE, bg);
+  display.setCursor(0, 8);   display.printf("%-9s", shaking ? "GEMPA!" : "SIAGA");
+  display.setTextSize(2);
+  display.setCursor(0, 60);  display.printf("WiFi %-8s", WiFi.status() == WL_CONNECTED ? "OK" : "putus");
+  display.setCursor(0, 90);  display.printf("g   %6.3f  ", delta / COUNTS_PER_G);
+  display.setCursor(0, 120); display.printf("Max %6.3f  ", maxDelta / COUNTS_PER_G);
+  display.setCursor(0, 150); display.printf("Thr %-5d Ev %-4d", threshold, eventCount);
+  display.setCursor(0, 180); display.printf("X%-5dY%-5dZ%-5d", axisRaw[0], axisRaw[1], axisRaw[2]);
+#endif
 }
 
 void handleSerial() {
@@ -189,13 +308,20 @@ void setup() {
   delay(1000);
   pinMode(PIN_BUZZ, OUTPUT); digitalWrite(PIN_BUZZ, LOW);
   pinMode(PIN_MUTE, INPUT_PULLUP);
-  pinMode(PIN_LED, OUTPUT); digitalWrite(PIN_LED, HIGH);
+  pinMode(PIN_LED, OUTPUT); digitalWrite(PIN_LED, LED_OFF);
 
+#ifdef ESP8266
   Wire.begin(PIN_SDA, PIN_SCL);
   scanI2C();
   oledOk = display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
   if (!oledOk) Serial.println("OLED TIDAK TERDETEKSI di 0x3C (coba 0x3D atau cek kabel)");
   else { display.setTextColor(SSD1306_WHITE); oledMsg("QuakeNotify", "Mode: ARM"); delay(1200); }
+#else
+  display.init(240, 240, SPI_MODE3);  // SPI mode 3 untuk modul tanpa pin CS
+  oledOk = true;                      // ST7789 tidak punya jalur baca; salah kabel = layar kosong
+  display.setTextColor(ST77XX_WHITE);
+  oledMsg("QuakeNotify", "Mode: ARM"); delay(1200);
+#endif
 
   connectWifi();
   calibrate();
@@ -212,8 +338,13 @@ void loop() {
   checkMute();
   updateBuzz();
 
-  int raw = analogRead(PIN_SENSOR);
-  int delta = abs(raw - baseline);
+  int delta = readDelta();
+  for (int i = 0; i < N_AXIS; i++) {
+    if (axisRaw[i] < wMin[i]) wMin[i] = axisRaw[i];
+    if (axisRaw[i] > wMax[i]) wMax[i] = axisRaw[i];
+    wSum[i] += axisRaw[i];
+  }
+  wN++;
   if (delta > maxDelta) maxDelta = delta;
   if (delta > windowPeak) windowPeak = delta;
   if (delta > threshold) hits++;
@@ -230,14 +361,22 @@ void loop() {
       eventPeak = 0;  // puncak hanya dihitung selama/menjelang guncangan
     }
     if (shaking && millis() - lastShake > QUIET_MS && (long)(millis() - holdUntil) > 0) { shaking = false; Serial.println("[BUZZ] guncangan reda"); }
+    // jendela diam (tiap sumbu bergerak < STILL_RANGE): baseline bergeser pelan ke rata-rata jendela.
+    // Ini mengikuti geseran tegangan (mis. saat WiFi mengirim) tanpa menyerap guncangan.
+    bool still = wN > 0;
+    for (int i = 0; i < N_AXIS && still; i++) if (wMax[i] - wMin[i] >= STILL_RANGE) still = false;
+    if (still) for (int i = 0; i < N_AXIS; i++) { baseF[i] += (wSum[i] / (float)wN - baseF[i]) * BASE_ALPHA; baseAxis[i] = (int)(baseF[i] + 0.5f); }
+    for (int i = 0; i < N_AXIS; i++) { wMin[i] = 4095; wMax[i] = 0; wSum[i] = 0; }
+    wN = 0;
     windowStart = millis();
     hits = 0;
   }
 
   if (millis() - lastPrint >= PRINT_MS) {
     lastPrint = millis();
-    Serial.printf("raw:%d,base:%d,delta:%d\n", raw, baseline, windowPeak);  // format Serial Plotter
-    drawStatus(raw, windowPeak);
+    Serial.printf("x:%d,y:%d,z:%d,delta:%d\n", axisRaw[0], axisRaw[N_AXIS > 1 ? 1 : 0], axisRaw[N_AXIS > 1 ? 2 : 0], windowPeak);  // format Serial Plotter
+    drawStatus(windowPeak);
+    if (millis() - lastReadingSent >= READING_MS) { lastReadingSent = millis(); sendReading(windowPeak); }
     windowPeak = 0;
   }
   delay(SAMPLE_MS);
