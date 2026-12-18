@@ -245,6 +245,8 @@ void updateBuzz() {
     buzzOn = on;
     if (on) tone(PIN_BUZZ, BUZZ_HZ); else { noTone(PIN_BUZZ); digitalWrite(PIN_BUZZ, LOW); }
   }
+  // LED berkedip ~3x per detik selama bergetar, tetap menyala saat dibisukan
+  digitalWrite(PIN_LED, (shaking && ((millis() / 160) % 2 == 0)) ? LED_ON : LED_OFF);
 }
 
 void checkMute() {
@@ -256,12 +258,10 @@ void triggerEvent(int delta) {
   lastEvent = millis();
   if (!shaking) { shaking = true; muted = false; shakeStart = millis(); }  // guncangan baru: buzzer aktif lagi
   lastShake = millis();
-  digitalWrite(PIN_LED, LED_ON);
   updateBuzz();  // bunyi dulu, baru kirim (kirim bisa makan beberapa detik)
   Serial.printf(">>> GEMPA #%d delta=%d g=%.3f\n", eventCount, delta, delta / COUNTS_PER_G);
   oledMsg("!!! GEMPA !!!", (String("g=") + String(delta / COUNTS_PER_G, 2)).c_str());
   sendAlert(delta);
-  digitalWrite(PIN_LED, LED_OFF);
 }
 
 void drawStatus(int delta) {
