@@ -50,11 +50,12 @@ Layar tidak dipakai di versi ini.
 
 1. Install Docker Desktop, buka, tunggu sampai siap.
 2. Ambil proyeknya (`git clone` atau unduh zip) ke folder, misalnya `C:\QuakeNotify`.
-3. Di folder itu, jalankan `install.ps1` (klik kanan, Run with PowerShell), atau:
+3. Siapkan berkas rahasia. Salin contohnya (`.env.example`) jadi berkas bernama `.env` di folder yang sama, lalu isi tiga baris kosongnya dengan nilai acak buatanmu sendiri (`WAHA_API_KEY`, `WAHA_DASHBOARD_USERNAME`, `WAHA_DASHBOARD_PASSWORD`). Berkas ini tidak ikut git dan jangan dikirim ke siapa pun. Kalau memakai `install.ps1`, langkah ini otomatis.
+4. Di folder itu, jalankan `install.ps1` (klik kanan, Run with PowerShell), atau:
    ```
    docker compose up -d --build
    ```
-4. Buka dashboard: **http://localhost:8000**
+5. Buka dashboard: **http://localhost:8000**
 
 Image WAHA di `docker-compose.yml` sudah untuk Windows (`noweb`). Di Mac Apple Silicon ganti ke `noweb-arm`.
 
@@ -142,3 +143,12 @@ Di kartu sensor, tekan ikon pin, lalu klik titik sensor di peta. Lokasi tersimpa
 - Skala SR dan MMI di pesan WA adalah **perkiraan kasar**. Satu sensor tidak tahu jarak ke pusat gempa.
 - Jangan pasang daya BMS dan kabel USB bersamaan saat flash.
 - Folder `data/` (riwayat) dan `waha-data/` (sesi WhatsApp) tidak ikut git.
+
+## 13. Keamanan
+
+Repo ini publik, jadi:
+
+- Jangan menaruh sandi WiFi, kunci, atau nomor WA di berkas yang ikut git. WiFi ada di `firmware/src/config.h` dan rahasia WAHA di berkas rahasia tadi; keduanya sudah diabaikan git.
+- Server dan dashboard (port 8000) tidak punya login. Pakai hanya di jaringan rumah atau kantor. Jangan buka portnya ke internet (port forward, tunnel publik) tanpa menambah autentikasi dulu.
+- Port WAHA (3000) hanya bisa dibuka dari laptop itu sendiri.
+- Kalau kunci atau sandi pernah tertulis di repo atau terkirim ke orang lain, ganti nilainya di berkas rahasia, lalu `docker compose up -d --force-recreate`.
