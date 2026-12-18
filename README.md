@@ -2,6 +2,8 @@
 
 QuakeNotify mengirim notifikasi WhatsApp otomatis setiap kali sensor getar mendeteksi getaran. Sistem berjalan di PC Windows kamu dan mengirim WA ke nomor-nomor yang kamu daftarkan.
 
+> Panduan lengkap dari rangkaian perangkat, firmware, kalibrasi, sampai pengaturan kirim WA ada di [`PANDUAN.md`](PANDUAN.md).
+
 ---
 
 ## Kebutuhan Sistem
